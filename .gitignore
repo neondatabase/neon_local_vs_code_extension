@@ -1,6 +1,10 @@
-out
-dist
-node_modules
-.vscode-test/
+node_modules/
+dist/
 *.vsix
-.DS_Store 
+*.tsbuildinfo
+*.log
+.DS_Store
+.vscode-test/
+.env
+.env.*
+!.env.example
