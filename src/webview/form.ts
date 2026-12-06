@@ -69,18 +69,24 @@ function input(field: ScalarField, scope: Record_): HTMLElement {
         ),
       );
     }
-    default:
-      return h(field.kind === 'textarea' ? 'vscode-textarea' : 'vscode-textfield', {
+    default: {
+      const common = {
         value: typeof value === 'string' ? value : '',
-        type: field.kind === 'password' ? 'password' : field.kind === 'number' ? 'number' : 'text',
         placeholder: field.placeholder ?? '',
-        rows: 8,
-        class: field.kind === 'textarea' ? 'code' : '',
+        title: field.placeholder ?? '',
         oninput: (e: Event) => {
           scope[field.name] = (e.target as HTMLInputElement).value;
           changed();
         },
+      };
+      if (field.kind === 'textarea') {
+        return h('vscode-textarea', { ...common, rows: 8, class: 'code' });
+      }
+      return h('vscode-textfield', {
+        ...common,
+        type: field.kind === 'password' ? 'password' : field.kind === 'number' ? 'number' : 'text',
       });
+    }
   }
 }
 
@@ -141,7 +147,10 @@ function rows(field: Extract<Field, { kind: 'rows' }>): HTMLElement {
         field.addLabel,
       ),
     );
-    container.style.setProperty('--columns', String(field.fields.length));
+    container.style.setProperty(
+      '--columns',
+      field.fields.map((f) => (f.kind === 'checkbox' ? 'auto' : 'minmax(90px, 1fr)')).join(' '),
+    );
   };
   draw();
   return container;

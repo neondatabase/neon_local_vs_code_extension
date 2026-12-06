@@ -14,12 +14,17 @@ body {
   gap: 6px;
 }
 .toolbar {
+  flex-wrap: wrap;
   padding: 6px 0;
+}
+.toolbar vscode-single-select {
+  width: 72px;
 }
 .spacer {
   flex: 1;
 }
 .error {
+  margin: 8px 0;
   padding: 8px 10px;
   border: 1px solid var(--vscode-inputValidation-errorBorder);
   background: var(--vscode-inputValidation-errorBackground);
@@ -52,6 +57,12 @@ th {
   font-weight: 600;
 }
 tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--vscode-foreground) 4%, transparent);
+}
+table.clickable tbody tr {
+  cursor: pointer;
+}
+table.clickable tbody tr:hover {
   background: var(--vscode-list-hoverBackground);
 }
 tbody tr.selected {
@@ -74,6 +85,20 @@ td.null {
 }
 .field vscode-textfield {
   flex: 1;
+  min-width: 0;
+}
+.field > vscode-textfield,
+.field vscode-textarea,
+.field vscode-single-select,
+.row-grid vscode-textfield,
+.row-grid vscode-single-select {
+  width: 100%;
+}
+.placeholder {
+  visibility: hidden;
+}
+body > div.row {
+  margin-top: 12px;
 }
 h2 {
   font-size: 1.3em;
@@ -88,10 +113,6 @@ h2 {
 .help {
   font-size: 0.92em;
 }
-.field vscode-textarea,
-.field vscode-single-select {
-  width: 100%;
-}
 .code {
   font-family: var(--vscode-editor-font-family);
 }
@@ -105,16 +126,21 @@ h2 {
   white-space: pre-wrap;
 }
 .rows {
+  overflow-x: auto;
   display: grid;
+  grid-template-columns: var(--columns) auto;
   gap: 6px;
-  justify-items: start;
+  align-items: center;
+}
+.rows > vscode-button {
+  grid-column: 1 / -1;
+  justify-self: start;
 }
 .row-grid {
   display: grid;
-  grid-template-columns: repeat(var(--columns), minmax(0, 1fr)) auto;
-  gap: 6px;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  width: 100%;
 }
 .row-grid > * {
   min-width: 0;

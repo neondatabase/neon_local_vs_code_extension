@@ -25,7 +25,7 @@ function grid(columns: string[], rows: Value[][], onRow?: (row: number, open: bo
     { class: 'grid' },
     h(
       'table',
-      {},
+      { class: onRow ? 'clickable' : '' },
       h('thead', {}, h('tr', {}, ...columns.map((name) => h('th', { title: name }, name)))),
       h(
         'tbody',
@@ -172,9 +172,9 @@ function showTable(message: TableMessage) {
       { class: 'toolbar' },
       h('strong', {}, message.title),
       h('span', { class: 'spacer' }),
-      !readOnly && button('add', 'Add Row', () => form()),
-      !readOnly && edit,
-      !readOnly && remove,
+      !readOnly && !message.error && button('add', 'Add Row', () => form()),
+      !readOnly && !message.error && edit,
+      !readOnly && !message.error && remove,
       button('refresh', 'Refresh', () => go(page)),
     ),
     readOnly && h('p', { class: 'muted' }, readOnly),
@@ -207,20 +207,19 @@ function form(row?: Value[]) {
       placeholder: original === null ? 'NULL' : !row && column.hasDefault ? 'DEFAULT' : '',
       oninput: (e: Event) => {
         changed[column.name] = (e.target as HTMLInputElement).value;
-        if (nullBox) (nullBox as HTMLInputElement).checked = false;
+        (nullBox as HTMLInputElement).checked = false;
       },
     });
-    const nullBox =
-      column.nullable &&
-      h('vscode-checkbox', {
-        label: 'NULL',
-        checked: original === null,
-        onchange: (e: Event) => {
-          const isNull = (e.target as HTMLInputElement).checked;
-          if (isNull) changed[column.name] = null;
-          else changed[column.name] = (input as HTMLInputElement).value;
-        },
-      });
+    const nullBox = h('vscode-checkbox', {
+      label: 'NULL',
+      checked: original === null,
+      onchange: (e: Event) => {
+        const isNull = (e.target as HTMLInputElement).checked;
+        if (isNull) changed[column.name] = null;
+        else changed[column.name] = (input as HTMLInputElement).value;
+      },
+    });
+    if (!column.nullable) nullBox.classList.add('placeholder');
     return h(
       'label',
       { class: 'field' },
@@ -238,7 +237,12 @@ function form(row?: Value[]) {
     send({ type: 'update', key: keyOf(row, columns), values: changed });
   };
   render(
-    h('div', { class: 'toolbar' }, h('strong', {}, row ? 'Edit Row' : 'Add Row')),
+    h(
+      'div',
+      { class: 'toolbar' },
+      h('strong', {}, row ? 'Edit Row' : 'Add Row'),
+      h('span', { class: 'muted' }, table.title),
+    ),
     h('div', { class: 'form' }, ...fields),
     h(
       'div',
