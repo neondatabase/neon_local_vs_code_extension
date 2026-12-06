@@ -1,6 +1,5 @@
 import type * as vscode from 'vscode';
 
-// Version 2 left tokens in secret storage and, unencrypted, in globalState; remove them once.
 export const LEGACY_SECRET_KEYS = [
   'neon.accessToken',
   'neon.refreshToken',

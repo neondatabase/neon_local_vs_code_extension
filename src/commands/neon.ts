@@ -77,8 +77,8 @@ async function offerPassword(
 export function registerNeonCommands(ctx: Context): void {
   const { neon, tree, command } = ctx;
 
-  command('neon.resetFromParent', async (node: BranchNode) => {
-    const { project, branch } = node;
+  command('neon.resetFromParent', async (node?: BranchNode) => {
+    const { project, branch } = node ?? (await tree.branch());
     const branches = await neon.branches.list({ projectId: project.id }).all();
     const parent = branches.find((b) => b.id === branch.parent_id);
     const children = branches.filter((b) => b.parent_id === branch.id);
@@ -120,11 +120,12 @@ export function registerNeonCommands(ctx: Context): void {
     );
     await ctx.db.close(branch.id);
     ctx.changed();
-    tree.refreshProject(project.id);
+    tree.refresh();
     vscode.window.setStatusBarMessage(`$(check) Reset ${branch.name} from its parent`, 4000);
   });
 
-  command('neon.createDatabase', async (node: BranchNode) => {
+  command('neon.createDatabase', async (from?: BranchNode) => {
+    const node = from ?? (await tree.branch());
     const { project, branch } = node;
     const ids = { projectId: project.id, branchId: branch.id };
     const existing = await neon.postgres.databases.list(ids);
@@ -152,7 +153,7 @@ export function registerNeonCommands(ctx: Context): void {
     await progress(`Creating ${name.trim()}…`, () =>
       neon.postgres.databases.create({ ...ids, name: name.trim(), owner_name: owner.name }),
     );
-    tree.refresh(node);
+    tree.refresh();
     vscode.window.setStatusBarMessage(`$(check) Created database ${name.trim()}`, 4000);
   });
 
@@ -174,11 +175,11 @@ export function registerNeonCommands(ctx: Context): void {
         { waitForReadiness: true },
       ),
     );
-    tree.refreshProject(project.id);
+    tree.refresh();
   });
 
-  command('neon.createRole', async (from: BranchNode | GroupNode) => {
-    const node = branchOf(from);
+  command('neon.createRole', async (from?: BranchNode | GroupNode) => {
+    const node = from ? branchOf(from) : await tree.branch();
     const { project, branch } = node;
     const ids = { projectId: project.id, branchId: branch.id };
     const [roles, databases] = await Promise.all([
@@ -257,7 +258,7 @@ export function registerNeonCommands(ctx: Context): void {
         }),
       );
     }
-    tree.refresh(node);
+    tree.refresh();
     await offerPassword(
       ctx,
       node,
@@ -283,7 +284,7 @@ export function registerNeonCommands(ctx: Context): void {
         { waitForReadiness: true },
       ),
     );
-    tree.refreshProject(project.id);
+    tree.refresh();
   });
 
   command('neon.copyRolePassword', async (node: RoleNode) => {

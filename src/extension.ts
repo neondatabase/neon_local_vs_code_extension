@@ -12,16 +12,16 @@ import { registerSchemaCommands } from './commands/schema';
 import type { Context } from './context';
 import { Forms } from './form';
 import { ResultsView, TableDataPanel } from './panels';
-import { pickDatabase, SqlEditor } from './sql';
+import { pickBranch, pickDatabase, pickDatabaseOn, pickProject, SqlEditor } from './sql';
 import {
+  BranchTree,
   databaseTarget,
-  ProjectsTree,
   type BranchNode,
   type DatabaseNode,
   type ObjectNode,
-  type ProjectNode,
   type SchemaNode,
 } from './tree';
+import { branchLabel, WorkspaceBranch } from './workspace';
 
 const CONSOLE_URL = 'https://console.neon.tech/app/projects';
 
@@ -43,21 +43,54 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const sessions = new SessionManager(context.secrets);
   const neon = createApi((force) => sessions.accessToken(force));
   const db = new Connections(neon);
-  const tree = new ProjectsTree(neon, db, () => !!sessions.profile);
-  const view = vscode.window.createTreeView('neon.projects', { treeDataProvider: tree });
+  const workspace = new WorkspaceBranch(context.workspaceState, neon, () => sessions.profile?.id);
+  const tree = new BranchTree(neon, db, workspace, () => !!sessions.profile);
+  const view = vscode.window.createTreeView('neon.branch', { treeDataProvider: tree });
+  const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 60);
+  status.command = 'neon.switchBranch';
+  const showBranch = () => {
+    const ref = workspace.current;
+    view.description = ref ? branchLabel(ref) : undefined;
+    status.text = `$(git-branch) ${ref ? branchLabel(ref) : 'Select Neon Branch'}`;
+    status.tooltip = ref
+      ? `Neon branch for this workspace${workspace.source === 'env' ? ', from .env' : ''}. Click to switch.`
+      : 'Select the Neon branch this workspace works with.';
+    if (sessions.profile) status.show();
+    else status.hide();
+    void vscode.commands.executeCommand('setContext', 'neon.hasBranch', !!ref);
+  };
   const results = new ResultsView(context.extensionUri);
   const sql = new SqlEditor(context.workspaceState, neon, db, results);
 
   context.subscriptions.push(
     sessions,
     db,
+    workspace,
     tree,
     view,
+    status,
     sql,
+    workspace.onDidChange(() => {
+      showBranch();
+      tree.refresh();
+    }),
+    tree.onDidLoadBranch((node) => {
+      void vscode.commands.executeCommand(
+        'setContext',
+        'neon.branchIsDefault',
+        !!node?.branch.default,
+      );
+      void vscode.commands.executeCommand(
+        'setContext',
+        'neon.branchHasParent',
+        !!node?.branch.parent_id,
+      );
+    }),
     vscode.window.registerWebviewViewProvider(ResultsView.id, results),
     sql.onDidChangeSchema(() => tree.refresh()),
     sessions.onDidChange(({ expired }) => {
-      view.description = sessions.profile?.email;
+      showBranch();
+      if (sessions.profile) void workspace.detect();
       void setPhase(sessions.profile ? 'signedIn' : 'signedOut');
       if (!sessions.profile) {
         TableDataPanel.closeAll();
@@ -113,7 +146,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       },
       (_, cancellation) => sessions.signIn(cancellation),
     );
-    await vscode.commands.executeCommand('neon.projects.focus');
+    await vscode.commands.executeCommand('neon.branch.focus');
   });
 
   command('neon.signInWithApiKey', async () => {
@@ -130,21 +163,61 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       { location: vscode.ProgressLocation.Notification, title: 'Checking the API key…' },
       () => sessions.signInWithApiKey(key.trim()),
     );
-    await vscode.commands.executeCommand('neon.projects.focus');
+    await vscode.commands.executeCommand('neon.branch.focus');
   });
 
   command('neon.signOut', () => sessions.signOut());
 
-  command('neon.refresh', (node?: ProjectNode) => {
-    if (!node) sql.reset();
-    tree.refresh(node);
+  command('neon.refresh', () => {
+    sql.reset();
+    tree.refresh();
+    return workspace.detect();
   });
 
-  command('neon.createBranch', async (node: ProjectNode | BranchNode) => {
-    const parent = node.kind === 'branch' ? node.branch : undefined;
+  command('neon.switchBranch', async () => {
+    const detected = workspace.fromEnv;
+    const useEnv =
+      detected[0] && workspace.source === 'manual'
+        ? [
+            {
+              label: `$(sync) Use the branch from .env: ${branchLabel(detected[0])}`,
+              value: undefined,
+            },
+          ]
+        : [];
+    const project = await pickProject(neon, useEnv);
+    if (project === undefined) {
+      if (detected[0] && useEnv.length) await workspace.select(detected[0], 'env');
+      return;
+    }
+    const current = workspace.current?.branchId;
+    const branch = await pickBranch(
+      neon,
+      project,
+      (b) =>
+        [
+          b.id === current && 'current',
+          b.default && 'default',
+          detected.some((d) => d.branchId === b.id) && 'from .env',
+        ]
+          .filter(Boolean)
+          .join(' · ') || undefined,
+    );
+    if (!branch) return;
+    await workspace.select({
+      projectId: project.id,
+      projectName: project.name,
+      branchId: branch.id,
+      branchName: branch.name,
+    });
+    await vscode.commands.executeCommand('neon.branch.focus');
+  });
+
+  command('neon.createBranch', async (node?: BranchNode) => {
+    const { project, branch: parent } = node ?? (await tree.branch());
     const name = await vscode.window.showInputBox({
-      title: `Create branch in ${node.project.name}`,
-      prompt: parent ? `Branch from ${parent.name}` : 'Branch from the default branch',
+      title: `Create a branch in ${project.name}`,
+      prompt: `Branch from ${parent.name}. You’ll switch to the new branch.`,
       placeHolder: 'Leave empty for a generated name',
     });
     if (name === undefined) return;
@@ -152,31 +225,54 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       { location: vscode.ProgressLocation.Notification, title: 'Creating branch…' },
       () =>
         neon.branches.create({
-          projectId: node.project.id,
+          projectId: project.id,
           name: name.trim() || undefined,
-          parent_id: parent?.id,
+          parent_id: parent.id,
         }),
     );
-    tree.refreshProject(node.project.id);
-    void vscode.window.showInformationMessage(`Created branch ${branch.name}.`);
+    await workspace.select({
+      projectId: project.id,
+      projectName: project.name,
+      branchId: branch.id,
+      branchName: branch.name,
+    });
+    vscode.window.setStatusBarMessage(`$(check) Created and switched to ${branch.name}`, 4000);
   });
 
-  command('neon.deleteBranch', async (node: BranchNode) => {
+  command('neon.deleteBranch', async (node?: BranchNode) => {
+    const { project, branch } = node ?? (await tree.branch());
+    if (branch.default) throw new NeonError('The default branch can’t be deleted.');
     const confirmed = await vscode.window.showWarningMessage(
-      `Delete branch “${node.branch.name}”?`,
-      { modal: true, detail: `Its compute and data will be deleted from ${node.project.name}.` },
+      `Delete branch “${branch.name}”?`,
+      {
+        modal: true,
+        detail: `Its compute and data will be deleted from ${project.name}. This workspace switches to the default branch.`,
+      },
       'Delete Branch',
     );
     if (!confirmed) return;
     await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title: `Deleting ${node.branch.name}…` },
-      () => neon.branches.delete({ projectId: node.project.id, branchId: node.branch.id }),
+      { location: vscode.ProgressLocation.Notification, title: `Deleting ${branch.name}…` },
+      () => neon.branches.delete({ projectId: project.id, branchId: branch.id }),
     );
-    void db.close(node.branch.id);
-    tree.branchDeleted(node);
+    void db.close(branch.id);
+    const fallback = (await neon.branches.list({ projectId: project.id }).all()).find(
+      (b) => b.default,
+    );
+    if (fallback) {
+      await workspace.select({
+        projectId: project.id,
+        projectName: project.name,
+        branchId: fallback.id,
+        branchName: fallback.name,
+      });
+    } else {
+      await workspace.clear();
+    }
   });
 
-  command('neon.copyConnectionString', async (node: BranchNode | DatabaseNode) => {
+  command('neon.copyConnectionString', async (from?: BranchNode | DatabaseNode) => {
+    const node = from ?? (await tree.branch());
     const { project, branch } = node;
     let database: Database | undefined;
     if (node.kind === 'database') {
@@ -220,7 +316,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       ? node.kind === 'database'
         ? databaseTarget(node)
         : node.target
-      : await pickDatabase(neon);
+      : workspace.current
+        ? await tree.branch().then(({ project, branch }) => pickDatabaseOn(neon, project, branch))
+        : await pickDatabase(neon);
     if (target) await sql.open(target);
   });
 
@@ -273,10 +371,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       .show();
   });
 
-  command('neon.openInConsole', (node: ProjectNode | BranchNode) => {
-    const path =
-      node.kind === 'branch' ? `${node.project.id}/branches/${node.branch.id}` : node.project.id;
-    return vscode.env.openExternal(vscode.Uri.parse(`${CONSOLE_URL}/${path}`));
+  command('neon.openInConsole', async (node?: BranchNode) => {
+    const { project, branch } = node ?? (await tree.branch());
+    await vscode.env.openExternal(
+      vscode.Uri.parse(`${CONSOLE_URL}/${project.id}/branches/${branch.id}`),
+    );
   });
 
   try {
@@ -284,6 +383,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   } catch (error) {
     void vscode.window.showErrorMessage(userMessage(error));
   }
-  view.description = sessions.profile?.email;
+  showBranch();
   await setPhase(sessions.profile ? 'signedIn' : 'signedOut');
 }

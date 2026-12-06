@@ -13,7 +13,6 @@ export interface DatabaseTarget {
 export const targetLabel = (target: DatabaseTarget) => `${target.branchName} / ${target.database}`;
 const key = (target: DatabaseTarget) => `${target.branchId}/${target.database}/${target.role}`;
 
-// Raw text: no precision loss for bigint or numeric, no time zone shifts, and edits round-trip.
 export const rawText = {
   getTypeParser: () => (value: string) => value,
 } as unknown as pg.CustomTypesConfig;

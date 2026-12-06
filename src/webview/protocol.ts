@@ -1,4 +1,3 @@
-// Every value is Postgres' own text (or null), so what the webview sends back round-trips unchanged.
 export type Value = string | null;
 
 export interface ResultSet {

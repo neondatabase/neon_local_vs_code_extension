@@ -1,9 +1,10 @@
 import * as vscode from 'vscode';
-import type { Branch, Database, Endpoint, Organization, ProjectListItem, Role } from '@neon/sdk';
+import type { Branch, Database, Endpoint, ProjectListItem, Role } from '@neon/sdk';
 import type { Neon } from './api';
 import * as catalog from './db/catalog';
 import type { Connections, DatabaseTarget } from './db/connections';
-import { isCancellation, isNotFound, userMessage } from './errors';
+import { isCancellation, isNotFound, NeonError, userMessage } from './errors';
+import type { WorkspaceBranch } from './workspace';
 
 type ProjectRef = Pick<ProjectListItem, 'id' | 'name'>;
 export type BranchNode = {
@@ -35,12 +36,8 @@ export type ObjectNode = {
   object: catalog.SchemaObject;
 };
 export type DetailNode = { kind: 'detail'; parent: ObjectNode; detail: catalog.TableDetail };
-export type ProjectNode = { kind: 'project'; project: ProjectListItem };
-type OrgNode = { kind: 'org'; org: Organization };
 type MessageNode = { kind: 'message'; id: string; label: string; error?: boolean; retry?: Node };
 export type Node =
-  | OrgNode
-  | ProjectNode
   | BranchNode
   | DatabaseNode
   | RoleNode
@@ -83,31 +80,40 @@ export const databaseTarget = ({ project, branch, database }: DatabaseNode): Dat
   role: database.owner_name,
 });
 
-export class ProjectsTree implements vscode.TreeDataProvider<Node>, vscode.Disposable {
+export class BranchTree implements vscode.TreeDataProvider<Node>, vscode.Disposable {
   private readonly changed = new vscode.EventEmitter<Node | undefined>();
   readonly onDidChangeTreeData = this.changed.event;
-  private readonly projects = new Map<string, ProjectNode>();
-  // Neon can list a deleted branch for a moment; hide it until the next full refresh.
-  private readonly deleted = new Set<string>();
+  private readonly loaded = new vscode.EventEmitter<BranchNode | undefined>();
+  readonly onDidLoadBranch = this.loaded.event;
+  private root?: BranchNode;
 
   constructor(
     private readonly neon: Neon,
     private readonly db: Connections,
+    private readonly workspace: WorkspaceBranch,
     private readonly signedIn: () => boolean,
   ) {}
 
   refresh(node?: Node): void {
-    if (!node) this.deleted.clear();
+    if (!node) this.root = undefined;
     this.changed.fire(node);
   }
 
-  refreshProject(projectId: string): void {
-    this.changed.fire(this.projects.get(projectId));
-  }
-
-  branchDeleted({ project, branch }: BranchNode): void {
-    this.deleted.add(branch.id);
-    this.refreshProject(project.id);
+  async branch(): Promise<BranchNode> {
+    const ref = this.workspace.current;
+    if (!ref) throw new NeonError('Select a Neon branch for this workspace first.');
+    if (this.root?.branch.id === ref.branchId) return this.root;
+    const [branch, endpoints] = await Promise.all([
+      this.neon.branches.get({ projectId: ref.projectId, branchId: ref.branchId }),
+      this.neon.postgres.endpoints.list({ projectId: ref.projectId }),
+    ]);
+    this.root = {
+      kind: 'branch',
+      project: { id: ref.projectId, name: ref.projectName },
+      branch,
+      compute: endpoints.find((e) => e.branch_id === branch.id && e.type === 'read_write'),
+    };
+    return this.root;
   }
 
   async getChildren(node?: Node): Promise<Node[]> {
@@ -116,8 +122,9 @@ export class ProjectsTree implements vscode.TreeDataProvider<Node>, vscode.Dispo
       return await this.load(node);
     } catch (error) {
       if (isCancellation(error) || !this.signedIn()) return [];
-      if (node?.kind === 'project' && isNotFound(error)) {
-        this.refresh();
+      if (!node && isNotFound(error)) {
+        this.loaded.fire(undefined);
+        await this.workspace.clear();
         return [];
       }
       const id = `${node ? key(node) : 'root'}/error`;
@@ -127,29 +134,16 @@ export class ProjectsTree implements vscode.TreeDataProvider<Node>, vscode.Dispo
 
   private async load(node?: Node): Promise<Node[]> {
     if (!node) {
-      const orgs = await this.neon.user.organizations();
-      if (orgs.length > 1) return byName(orgs, (o) => o.name).map((org) => ({ kind: 'org', org }));
-      return orgs[0] ? this.loadProjects(orgs[0]) : [];
+      if (!this.workspace.current) {
+        this.loaded.fire(undefined);
+        return [];
+      }
+      this.root = undefined;
+      const branch = await this.branch();
+      this.loaded.fire(branch);
+      return this.load(branch);
     }
     switch (node.kind) {
-      case 'org':
-        return this.loadProjects(node.org);
-      case 'project': {
-        const projectId = node.project.id;
-        const [branches, endpoints] = await Promise.all([
-          this.neon.branches.list({ projectId }).all(),
-          this.neon.postgres.endpoints.list({ projectId }),
-        ]);
-        return branches
-          .filter((branch) => !this.deleted.has(branch.id))
-          .toSorted((a, b) => Number(b.default) - Number(a.default) || a.name.localeCompare(b.name))
-          .map((branch) => ({
-            kind: 'branch',
-            project: node.project,
-            branch,
-            compute: endpoints.find((e) => e.branch_id === branch.id && e.type === 'read_write'),
-          }));
-      }
       case 'branch': {
         const { project, branch } = node;
         const ids = { projectId: project.id, branchId: branch.id };
@@ -226,17 +220,6 @@ export class ProjectsTree implements vscode.TreeDataProvider<Node>, vscode.Dispo
     }
   }
 
-  private async loadProjects(org: Organization): Promise<Node[]> {
-    const projects = await this.neon.projects.list({ org_id: org.id }).all();
-    if (!projects.length)
-      return [{ kind: 'message', id: `org/${org.id}/empty`, label: 'No projects' }];
-    return byName(projects, (p) => p.name).map((project) => {
-      const node: ProjectNode = { kind: 'project', project };
-      this.projects.set(project.id, node);
-      return node;
-    });
-  }
-
   getTreeItem(node: Node): vscode.TreeItem {
     const item = new vscode.TreeItem(
       label(node),
@@ -247,28 +230,6 @@ export class ProjectsTree implements vscode.TreeDataProvider<Node>, vscode.Dispo
     item.id = key(node);
     item.contextValue = node.kind;
     switch (node.kind) {
-      case 'org':
-        item.iconPath = new vscode.ThemeIcon('organization');
-        break;
-      case 'project':
-        item.iconPath = new vscode.ThemeIcon('project');
-        item.description = `${region(node.project.region_id)} · Postgres ${node.project.pg_version}`;
-        item.tooltip = node.project.id;
-        break;
-      case 'branch': {
-        const state = node.compute?.current_state;
-        item.iconPath = new vscode.ThemeIcon(
-          'git-branch',
-          state === 'active' ? new vscode.ThemeColor('charts.green') : undefined,
-        );
-        item.description = [node.branch.default && 'default', state ?? 'no compute']
-          .filter(Boolean)
-          .join(' · ');
-        item.tooltip = node.branch.id;
-        if (node.branch.default) item.contextValue = 'branch.default';
-        else if (!node.branch.parent_id) item.contextValue = 'branch.root';
-        break;
-      }
       case 'role':
         item.iconPath = new vscode.ThemeIcon(node.role.protected ? 'lock' : 'person');
         item.description = node.role.protected ? 'protected' : undefined;
@@ -319,10 +280,6 @@ export class ProjectsTree implements vscode.TreeDataProvider<Node>, vscode.Dispo
 
 function key(node: Node): string {
   switch (node.kind) {
-    case 'org':
-      return `org/${node.org.id}`;
-    case 'project':
-      return `project/${node.project.id}`;
     case 'branch':
       return `branch/${node.branch.id}`;
     case 'database':
@@ -364,10 +321,6 @@ function collapsible(node: Node): boolean {
 
 function label(node: Node): string {
   switch (node.kind) {
-    case 'org':
-      return node.org.name;
-    case 'project':
-      return node.project.name;
     case 'branch':
       return node.branch.name;
     case 'database':
@@ -389,10 +342,4 @@ function label(node: Node): string {
 
 function byName<T>(items: T[], name: (item: T) => string): T[] {
   return items.toSorted((a, b) => name(a).localeCompare(name(b)));
-}
-
-function region(regionId: string): string {
-  const [provider = '', ...rest] = regionId.split('-');
-  const name = provider === 'aws' ? 'AWS' : provider === 'azure' ? 'Azure' : provider;
-  return rest.length ? `${name} ${rest.join('-')}` : regionId;
 }

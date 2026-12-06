@@ -55,6 +55,12 @@
   "contributes": {
     "commands": [
       {
+        "command": "neon.switchBranch",
+        "title": "Switch Branch…",
+        "category": "Neon",
+        "icon": "$(arrow-swap)"
+      },
+      {
         "command": "neon.signIn",
         "title": "Sign In",
         "category": "Neon",
@@ -468,8 +474,8 @@
     "views": {
       "neon": [
         {
-          "id": "neon.projects",
-          "name": "Projects",
+          "id": "neon.branch",
+          "name": "Branch",
           "icon": "resources/neon.svg"
         }
       ],
@@ -484,498 +490,498 @@
     },
     "viewsWelcome": [
       {
-        "view": "neon.projects",
+        "view": "neon.branch",
         "contents": "Loading your Neon account…",
         "when": "neon.phase == restoring"
       },
       {
-        "view": "neon.projects",
-        "contents": "Sign in to browse your Neon projects, branches, and databases.\n[Sign in to Neon](command:neon.signIn)\nYou can also [sign in with an API key](command:neon.signInWithApiKey).",
+        "view": "neon.branch",
+        "contents": "Sign in to work with your Neon databases.\n[Sign in to Neon](command:neon.signIn)\nYou can also [sign in with an API key](command:neon.signInWithApiKey).",
         "when": "neon.phase == signedOut"
+      },
+      {
+        "view": "neon.branch",
+        "contents": "Select the Neon branch this workspace works with. If a connection string in a .env file points at one of your branches, it’s selected for you.\n[Select Branch](command:neon.switchBranch)",
+        "when": "neon.phase == signedIn && !neon.hasBranch"
       }
     ],
     "menus": {
       "view/title": [
         {
+          "command": "neon.switchBranch",
+          "when": "view == neon.branch && neon.phase == signedIn",
+          "group": "navigation@0"
+        },
+        {
           "command": "neon.refresh",
-          "when": "view == neon.projects && neon.phase == signedIn",
+          "when": "view == neon.branch && neon.phase == signedIn",
           "group": "navigation@1"
         },
         {
           "command": "neon.signOut",
-          "when": "view == neon.projects && neon.phase == signedIn",
+          "when": "view == neon.branch && neon.phase == signedIn",
           "group": "account@1"
         },
         {
           "command": "neon.getStarted",
-          "when": "view == neon.projects && neon.phase == signedIn",
+          "when": "view == neon.branch && neon.phase == signedIn",
           "group": "ai@1"
         },
         {
           "command": "neon.configureMcpServer",
-          "when": "view == neon.projects",
+          "when": "view == neon.branch",
           "group": "ai@2"
-        }
-      ],
-      "view/item/context": [
-        {
-          "command": "neon.createBranch",
-          "when": "view == neon.projects && viewItem == project",
-          "group": "inline@1"
-        },
-        {
-          "command": "neon.openInConsole",
-          "when": "view == neon.projects && viewItem == project",
-          "group": "inline@2"
         },
         {
           "command": "neon.createBranch",
-          "when": "view == neon.projects && viewItem =~ /^branch/",
+          "when": "view == neon.branch && neon.phase == signedIn && neon.hasBranch",
           "group": "1_branch@1"
         },
         {
-          "command": "neon.copyConnectionString",
-          "when": "view == neon.projects && viewItem =~ /^branch/",
-          "group": "inline@1"
-        },
-        {
-          "command": "neon.copyConnectionString",
-          "when": "view == neon.projects && viewItem =~ /^branch/",
-          "group": "2_copy@1"
-        },
-        {
-          "command": "neon.openInConsole",
-          "when": "view == neon.projects && viewItem =~ /^branch/",
-          "group": "3_open@1"
-        },
-        {
-          "command": "neon.deleteBranch",
-          "when": "view == neon.projects && viewItem =~ /^branch(\\.root)?$/",
-          "group": "9_delete@1"
-        },
-        {
-          "command": "neon.copyConnectionString",
-          "when": "view == neon.projects && viewItem == database",
-          "group": "inline@1"
-        },
-        {
-          "command": "neon.newQuery",
-          "when": "view == neon.projects && viewItem =~ /^(database|schema)$/",
-          "group": "inline@0"
-        },
-        {
-          "command": "neon.newQuery",
-          "when": "view == neon.projects && viewItem =~ /^(database|schema)$/",
-          "group": "1_sql@1"
-        },
-        {
-          "command": "neon.launchPsql",
-          "when": "view == neon.projects && viewItem == database",
-          "group": "1_sql@2"
-        },
-        {
-          "command": "neon.copyConnectionString",
-          "when": "view == neon.projects && viewItem == database",
-          "group": "2_copy@1"
-        },
-        {
-          "command": "neon.queryTable",
-          "when": "view == neon.projects && viewItem =~ /^(table|view)/",
-          "group": "inline@1"
-        },
-        {
-          "command": "neon.queryTable",
-          "when": "view == neon.projects && viewItem =~ /^(table|view)/",
-          "group": "1_sql@1"
-        },
-        {
-          "command": "neon.viewTableData",
-          "when": "view == neon.projects && viewItem =~ /^(table|view)/",
-          "group": "1_sql@2"
-        },
-        {
-          "command": "neon.viewTableData",
-          "when": "view == neon.projects && viewItem =~ /^(table|view)/",
-          "group": "inline@2"
-        },
-        {
-          "command": "neon.resetFromParent",
-          "when": "view == neon.projects && viewItem == branch",
-          "group": "9_delete@0"
-        },
-        {
           "command": "neon.createDatabase",
-          "when": "view == neon.projects && viewItem =~ /^branch/",
+          "when": "view == neon.branch && neon.phase == signedIn && neon.hasBranch",
           "group": "1_branch@2"
         },
         {
           "command": "neon.createRole",
-          "when": "view == neon.projects && viewItem =~ /^branch/",
+          "when": "view == neon.branch && neon.phase == signedIn && neon.hasBranch",
           "group": "1_branch@3"
         },
         {
+          "command": "neon.copyConnectionString",
+          "when": "view == neon.branch && neon.phase == signedIn && neon.hasBranch",
+          "group": "2_branch@1"
+        },
+        {
+          "command": "neon.openInConsole",
+          "when": "view == neon.branch && neon.phase == signedIn && neon.hasBranch",
+          "group": "2_branch@2"
+        },
+        {
+          "command": "neon.resetFromParent",
+          "when": "view == neon.branch && neon.phase == signedIn && neon.hasBranch && neon.branchHasParent && !neon.branchIsDefault",
+          "group": "3_branch@1"
+        },
+        {
+          "command": "neon.deleteBranch",
+          "when": "view == neon.branch && neon.phase == signedIn && neon.hasBranch && !neon.branchIsDefault",
+          "group": "3_branch@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "neon.copyConnectionString",
+          "when": "view == neon.branch && viewItem == database",
+          "group": "inline@1"
+        },
+        {
+          "command": "neon.newQuery",
+          "when": "view == neon.branch && viewItem =~ /^(database|schema)$/",
+          "group": "inline@0"
+        },
+        {
+          "command": "neon.newQuery",
+          "when": "view == neon.branch && viewItem =~ /^(database|schema)$/",
+          "group": "1_sql@1"
+        },
+        {
+          "command": "neon.launchPsql",
+          "when": "view == neon.branch && viewItem == database",
+          "group": "1_sql@2"
+        },
+        {
+          "command": "neon.copyConnectionString",
+          "when": "view == neon.branch && viewItem == database",
+          "group": "2_copy@1"
+        },
+        {
+          "command": "neon.queryTable",
+          "when": "view == neon.branch && viewItem =~ /^(table|view)/",
+          "group": "inline@1"
+        },
+        {
+          "command": "neon.queryTable",
+          "when": "view == neon.branch && viewItem =~ /^(table|view)/",
+          "group": "1_sql@1"
+        },
+        {
+          "command": "neon.viewTableData",
+          "when": "view == neon.branch && viewItem =~ /^(table|view)/",
+          "group": "1_sql@2"
+        },
+        {
+          "command": "neon.viewTableData",
+          "when": "view == neon.branch && viewItem =~ /^(table|view)/",
+          "group": "inline@2"
+        },
+        {
+          "command": "neon.resetFromParent",
+          "when": "view == neon.branch && viewItem == branch",
+          "group": "9_delete@0"
+        },
+        {
           "command": "neon.createRole",
-          "when": "view == neon.projects && viewItem == group.roles",
+          "when": "view == neon.branch && viewItem == group.roles",
           "group": "inline@1"
         },
         {
           "command": "neon.createRole",
-          "when": "view == neon.projects && viewItem == group.roles",
+          "when": "view == neon.branch && viewItem == group.roles",
           "group": "1_create@1"
         },
         {
           "command": "neon.editRole",
-          "when": "view == neon.projects && viewItem =~ /^role/",
+          "when": "view == neon.branch && viewItem =~ /^role/",
           "group": "2_edit@1"
         },
         {
           "command": "neon.changeRolePassword",
-          "when": "view == neon.projects && viewItem =~ /^role/",
+          "when": "view == neon.branch && viewItem =~ /^role/",
           "group": "2_edit@2"
         },
         {
           "command": "neon.copyRolePassword",
-          "when": "view == neon.projects && viewItem =~ /^role/",
+          "when": "view == neon.branch && viewItem =~ /^role/",
           "group": "inline@1"
         },
         {
           "command": "neon.copyRolePassword",
-          "when": "view == neon.projects && viewItem =~ /^role/",
+          "when": "view == neon.branch && viewItem =~ /^role/",
           "group": "2_edit@3"
         },
         {
           "command": "neon.resetRolePassword",
-          "when": "view == neon.projects && viewItem == role",
+          "when": "view == neon.branch && viewItem == role",
           "group": "2_edit@4"
         },
         {
           "command": "neon.deleteRole",
-          "when": "view == neon.projects && viewItem == role",
+          "when": "view == neon.branch && viewItem == role",
           "group": "9_delete@1"
         },
         {
           "command": "neon.createSchema",
-          "when": "view == neon.projects && viewItem == database",
+          "when": "view == neon.branch && viewItem == database",
           "group": "1_create@1"
         },
         {
           "command": "neon.managePrivileges",
-          "when": "view == neon.projects && viewItem == database",
+          "when": "view == neon.branch && viewItem == database",
           "group": "8_info@1"
         },
         {
           "command": "neon.deleteDatabase",
-          "when": "view == neon.projects && viewItem == database",
+          "when": "view == neon.branch && viewItem == database",
           "group": "9_delete@1"
         },
         {
           "command": "neon.createTable",
-          "when": "view == neon.projects && viewItem == schema",
+          "when": "view == neon.branch && viewItem == schema",
           "group": "1_create@1"
         },
         {
           "command": "neon.createView",
-          "when": "view == neon.projects && viewItem == schema",
+          "when": "view == neon.branch && viewItem == schema",
           "group": "1_create@2"
         },
         {
           "command": "neon.createFunction",
-          "when": "view == neon.projects && viewItem == schema",
+          "when": "view == neon.branch && viewItem == schema",
           "group": "1_create@3"
         },
         {
           "command": "neon.createSequence",
-          "when": "view == neon.projects && viewItem == schema",
+          "when": "view == neon.branch && viewItem == schema",
           "group": "1_create@4"
         },
         {
           "command": "neon.editSchema",
-          "when": "view == neon.projects && viewItem == schema",
+          "when": "view == neon.branch && viewItem == schema",
           "group": "2_edit@1"
         },
         {
           "command": "neon.generateModels",
-          "when": "view == neon.projects && viewItem == schema",
+          "when": "view == neon.branch && viewItem == schema",
           "group": "3_data@1"
         },
         {
           "command": "neon.schemaProperties",
-          "when": "view == neon.projects && viewItem == schema",
+          "when": "view == neon.branch && viewItem == schema",
           "group": "8_info@1"
         },
         {
           "command": "neon.managePrivileges",
-          "when": "view == neon.projects && viewItem == schema",
+          "when": "view == neon.branch && viewItem == schema",
           "group": "8_info@2"
         },
         {
           "command": "neon.dropSchema",
-          "when": "view == neon.projects && viewItem == schema",
+          "when": "view == neon.branch && viewItem == schema",
           "group": "9_delete@1"
         },
         {
           "command": "neon.createTable",
-          "when": "view == neon.projects && viewItem == group.table",
+          "when": "view == neon.branch && viewItem == group.table",
           "group": "inline@1"
         },
         {
           "command": "neon.createTable",
-          "when": "view == neon.projects && viewItem == group.table",
+          "when": "view == neon.branch && viewItem == group.table",
           "group": "1_create@1"
         },
         {
           "command": "neon.createView",
-          "when": "view == neon.projects && viewItem == group.view",
+          "when": "view == neon.branch && viewItem == group.view",
           "group": "inline@1"
         },
         {
           "command": "neon.createView",
-          "when": "view == neon.projects && viewItem == group.view",
+          "when": "view == neon.branch && viewItem == group.view",
           "group": "1_create@1"
         },
         {
           "command": "neon.createFunction",
-          "when": "view == neon.projects && viewItem == group.function",
+          "when": "view == neon.branch && viewItem == group.function",
           "group": "inline@1"
         },
         {
           "command": "neon.createFunction",
-          "when": "view == neon.projects && viewItem == group.function",
+          "when": "view == neon.branch && viewItem == group.function",
           "group": "1_create@1"
         },
         {
           "command": "neon.createSequence",
-          "when": "view == neon.projects && viewItem == group.sequence",
+          "when": "view == neon.branch && viewItem == group.sequence",
           "group": "inline@1"
         },
         {
           "command": "neon.createSequence",
-          "when": "view == neon.projects && viewItem == group.sequence",
+          "when": "view == neon.branch && viewItem == group.sequence",
           "group": "1_create@1"
         },
         {
           "command": "neon.createIndex",
-          "when": "view == neon.projects && viewItem == group.index",
+          "when": "view == neon.branch && viewItem == group.index",
           "group": "inline@1"
         },
         {
           "command": "neon.createIndex",
-          "when": "view == neon.projects && viewItem == group.index",
+          "when": "view == neon.branch && viewItem == group.index",
           "group": "1_create@1"
         },
         {
           "command": "neon.createConstraint",
-          "when": "view == neon.projects && viewItem == group.constraint",
+          "when": "view == neon.branch && viewItem == group.constraint",
           "group": "inline@1"
         },
         {
           "command": "neon.createConstraint",
-          "when": "view == neon.projects && viewItem == group.constraint",
+          "when": "view == neon.branch && viewItem == group.constraint",
           "group": "1_create@1"
         },
         {
           "command": "neon.createTrigger",
-          "when": "view == neon.projects && viewItem == group.trigger",
+          "when": "view == neon.branch && viewItem == group.trigger",
           "group": "inline@1"
         },
         {
           "command": "neon.createTrigger",
-          "when": "view == neon.projects && viewItem == group.trigger",
+          "when": "view == neon.branch && viewItem == group.trigger",
           "group": "1_create@1"
         },
         {
           "command": "neon.createPolicy",
-          "when": "view == neon.projects && viewItem == group.policy",
+          "when": "view == neon.branch && viewItem == group.policy",
           "group": "inline@1"
         },
         {
           "command": "neon.createPolicy",
-          "when": "view == neon.projects && viewItem == group.policy",
+          "when": "view == neon.branch && viewItem == group.policy",
           "group": "1_create@1"
         },
         {
           "command": "neon.createForeignKey",
-          "when": "view == neon.projects && viewItem == group.constraint",
+          "when": "view == neon.branch && viewItem == group.constraint",
           "group": "1_create@2"
         },
         {
           "command": "neon.editTable",
-          "when": "view == neon.projects && viewItem == table",
+          "when": "view == neon.branch && viewItem == table",
           "group": "2_edit@1"
         },
         {
           "command": "neon.addColumn",
-          "when": "view == neon.projects && viewItem == table",
+          "when": "view == neon.branch && viewItem == table",
           "group": "1_create@1"
         },
         {
           "command": "neon.createIndex",
-          "when": "view == neon.projects && viewItem == table",
+          "when": "view == neon.branch && viewItem == table",
           "group": "1_create@2"
         },
         {
           "command": "neon.createConstraint",
-          "when": "view == neon.projects && viewItem == table",
+          "when": "view == neon.branch && viewItem == table",
           "group": "1_create@3"
         },
         {
           "command": "neon.createForeignKey",
-          "when": "view == neon.projects && viewItem == table",
+          "when": "view == neon.branch && viewItem == table",
           "group": "1_create@4"
         },
         {
           "command": "neon.createTrigger",
-          "when": "view == neon.projects && viewItem == table",
+          "when": "view == neon.branch && viewItem == table",
           "group": "1_create@5"
         },
         {
           "command": "neon.createPolicy",
-          "when": "view == neon.projects && viewItem == table",
+          "when": "view == neon.branch && viewItem == table",
           "group": "1_create@6"
         },
         {
           "command": "neon.importData",
-          "when": "view == neon.projects && viewItem == table",
+          "when": "view == neon.branch && viewItem == table",
           "group": "3_data@1"
         },
         {
           "command": "neon.exportData",
-          "when": "view == neon.projects && viewItem =~ /^(table|view)/",
+          "when": "view == neon.branch && viewItem =~ /^(table|view)/",
           "group": "3_data@2"
         },
         {
           "command": "neon.generateModels",
-          "when": "view == neon.projects && viewItem == table",
+          "when": "view == neon.branch && viewItem == table",
           "group": "3_data@3"
         },
         {
           "command": "neon.managePrivileges",
-          "when": "view == neon.projects && viewItem =~ /^(table|view|function|sequence)/",
+          "when": "view == neon.branch && viewItem =~ /^(table|view|function|sequence)/",
           "group": "8_info@1"
         },
         {
           "command": "neon.truncateTable",
-          "when": "view == neon.projects && viewItem == table",
+          "when": "view == neon.branch && viewItem == table",
           "group": "9_delete@1"
         },
         {
           "command": "neon.dropTable",
-          "when": "view == neon.projects && viewItem == table",
+          "when": "view == neon.branch && viewItem == table",
           "group": "9_delete@2"
         },
         {
           "command": "neon.editView",
-          "when": "view == neon.projects && viewItem =~ /^view/",
+          "when": "view == neon.branch && viewItem =~ /^view/",
           "group": "2_edit@1"
         },
         {
           "command": "neon.refreshMaterializedView",
-          "when": "view == neon.projects && viewItem == view.materialized",
+          "when": "view == neon.branch && viewItem == view.materialized",
           "group": "2_edit@2"
         },
         {
           "command": "neon.dropView",
-          "when": "view == neon.projects && viewItem =~ /^view/",
+          "when": "view == neon.branch && viewItem =~ /^view/",
           "group": "9_delete@1"
         },
         {
           "command": "neon.editFunction",
-          "when": "view == neon.projects && viewItem == function",
+          "when": "view == neon.branch && viewItem == function",
           "group": "inline@1"
         },
         {
           "command": "neon.editFunction",
-          "when": "view == neon.projects && viewItem == function",
+          "when": "view == neon.branch && viewItem == function",
           "group": "2_edit@1"
         },
         {
           "command": "neon.dropFunction",
-          "when": "view == neon.projects && viewItem == function",
+          "when": "view == neon.branch && viewItem == function",
           "group": "9_delete@1"
         },
         {
           "command": "neon.editSequence",
-          "when": "view == neon.projects && viewItem == sequence",
+          "when": "view == neon.branch && viewItem == sequence",
           "group": "2_edit@1"
         },
         {
           "command": "neon.restartSequence",
-          "when": "view == neon.projects && viewItem == sequence",
+          "when": "view == neon.branch && viewItem == sequence",
           "group": "2_edit@2"
         },
         {
           "command": "neon.setSequenceValue",
-          "when": "view == neon.projects && viewItem == sequence",
+          "when": "view == neon.branch && viewItem == sequence",
           "group": "2_edit@3"
         },
         {
           "command": "neon.dropSequence",
-          "when": "view == neon.projects && viewItem == sequence",
+          "when": "view == neon.branch && viewItem == sequence",
           "group": "9_delete@1"
         },
         {
           "command": "neon.editColumn",
-          "when": "view == neon.projects && viewItem == column",
+          "when": "view == neon.branch && viewItem == column",
           "group": "2_edit@1"
         },
         {
           "command": "neon.dropColumn",
-          "when": "view == neon.projects && viewItem == column",
+          "when": "view == neon.branch && viewItem == column",
           "group": "9_delete@1"
         },
         {
           "command": "neon.reindex",
-          "when": "view == neon.projects && viewItem == index",
+          "when": "view == neon.branch && viewItem == index",
           "group": "2_edit@1"
         },
         {
           "command": "neon.dropIndex",
-          "when": "view == neon.projects && viewItem == index",
+          "when": "view == neon.branch && viewItem == index",
           "group": "9_delete@1"
         },
         {
           "command": "neon.editConstraint",
-          "when": "view == neon.projects && viewItem =~ /^constraint/",
+          "when": "view == neon.branch && viewItem =~ /^constraint/",
           "group": "2_edit@1"
         },
         {
           "command": "neon.showProperties",
-          "when": "view == neon.projects && viewItem =~ /^(constraint|trigger|index)/",
+          "when": "view == neon.branch && viewItem =~ /^(constraint|trigger|index)/",
           "group": "8_info@1"
         },
         {
           "command": "neon.dropConstraint",
-          "when": "view == neon.projects && viewItem =~ /^constraint/",
+          "when": "view == neon.branch && viewItem =~ /^constraint/",
           "group": "9_delete@1"
         },
         {
           "command": "neon.editTrigger",
-          "when": "view == neon.projects && viewItem =~ /^trigger/",
+          "when": "view == neon.branch && viewItem =~ /^trigger/",
           "group": "2_edit@1"
         },
         {
           "command": "neon.disableTrigger",
-          "when": "view == neon.projects && viewItem == trigger",
+          "when": "view == neon.branch && viewItem == trigger",
           "group": "2_edit@2"
         },
         {
           "command": "neon.enableTrigger",
-          "when": "view == neon.projects && viewItem == trigger.disabled",
+          "when": "view == neon.branch && viewItem == trigger.disabled",
           "group": "2_edit@2"
         },
         {
           "command": "neon.dropTrigger",
-          "when": "view == neon.projects && viewItem =~ /^trigger/",
+          "when": "view == neon.branch && viewItem =~ /^trigger/",
           "group": "9_delete@1"
         },
         {
           "command": "neon.editPolicy",
-          "when": "view == neon.projects && viewItem == policy",
+          "when": "view == neon.branch && viewItem == policy",
           "group": "2_edit@1"
         },
         {
           "command": "neon.dropPolicy",
-          "when": "view == neon.projects && viewItem == policy",
+          "when": "view == neon.branch && viewItem == policy",
           "group": "9_delete@1"
         }
       ],
@@ -994,19 +1000,19 @@
         },
         {
           "command": "neon.createBranch",
-          "when": "false"
+          "when": "neon.phase == signedIn && neon.hasBranch"
         },
         {
           "command": "neon.deleteBranch",
-          "when": "false"
+          "when": "neon.phase == signedIn && neon.hasBranch && !neon.branchIsDefault"
         },
         {
           "command": "neon.copyConnectionString",
-          "when": "false"
+          "when": "neon.phase == signedIn && neon.hasBranch"
         },
         {
           "command": "neon.openInConsole",
-          "when": "false"
+          "when": "neon.phase == signedIn && neon.hasBranch"
         },
         {
           "command": "neon.newQuery",
@@ -1054,11 +1060,11 @@
         },
         {
           "command": "neon.resetFromParent",
-          "when": "false"
+          "when": "neon.phase == signedIn && neon.hasBranch && neon.branchHasParent && !neon.branchIsDefault"
         },
         {
           "command": "neon.createDatabase",
-          "when": "false"
+          "when": "neon.phase == signedIn && neon.hasBranch"
         },
         {
           "command": "neon.deleteDatabase",
@@ -1066,7 +1072,7 @@
         },
         {
           "command": "neon.createRole",
-          "when": "false"
+          "when": "neon.phase == signedIn && neon.hasBranch"
         },
         {
           "command": "neon.editRole",
@@ -1259,6 +1265,10 @@
         {
           "command": "neon.generateModels",
           "when": "false"
+        },
+        {
+          "command": "neon.switchBranch",
+          "when": "neon.phase == signedIn"
         }
       ],
       "editor/title": [
@@ -1286,6 +1296,11 @@
           "type": "boolean",
           "default": false,
           "description": "Connect agents to the Neon MCP server in read-only mode: SQL runs in read-only transactions, and tools that change your account are hidden."
+        },
+        "neon.detectFromEnv": {
+          "type": "boolean",
+          "default": true,
+          "description": "Select the branch that connection strings in the workspace’s .env files point at, unless you’ve picked one yourself."
         }
       }
     },

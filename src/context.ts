@@ -4,13 +4,13 @@ import type { Connections, DatabaseTarget } from './db/connections';
 import type { Forms } from './form';
 import type { ResultsView } from './panels';
 import type { SqlEditor } from './sql';
-import type { ProjectsTree } from './tree';
+import type { BranchTree } from './tree';
 
 export interface Context {
   extensionUri: vscode.Uri;
   neon: Neon;
   db: Connections;
-  tree: ProjectsTree;
+  tree: BranchTree;
   sql: SqlEditor;
   forms: Forms;
   results: ResultsView;

@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { Branch, ProjectListItem } from '@neon/sdk';
 import pg from 'pg';
 import type { Neon } from './api';
 import { catalog, type CatalogColumn } from './db/catalog';
@@ -28,8 +29,11 @@ const unquote = (name: string) =>
 const pick = <T>(title: string, items: Promise<(vscode.QuickPickItem & { value: T })[]>) =>
   vscode.window.showQuickPick(items, { title, matchOnDescription: true }).then((i) => i?.value);
 
-export async function pickDatabase(neon: Neon): Promise<DatabaseTarget | undefined> {
-  const project = await pick(
+export const pickProject = (
+  neon: Neon,
+  extra: (vscode.QuickPickItem & { value: undefined })[] = [],
+) =>
+  pick(
     'Select a Neon project',
     neon.user.organizations().then(async (orgs) => {
       const lists = await Promise.all(
@@ -37,15 +41,23 @@ export async function pickDatabase(neon: Neon): Promise<DatabaseTarget | undefin
           (await neon.projects.list({ org_id: org.id }).all()).map((p) => ({ org, p })),
         ),
       );
-      return lists.flat().map(({ org, p }) => ({
-        label: p.name,
-        description: orgs.length > 1 ? org.name : undefined,
-        value: p,
-      }));
+      return [
+        ...extra,
+        ...lists.flat().map(({ org, p }) => ({
+          label: p.name,
+          description: orgs.length > 1 ? org.name : undefined,
+          value: p as Pick<ProjectListItem, 'id' | 'name'> | undefined,
+        })),
+      ];
     }),
   );
-  if (!project) return;
-  const branch = await pick(
+
+export const pickBranch = (
+  neon: Neon,
+  project: Pick<ProjectListItem, 'id' | 'name'>,
+  describe: (branch: Branch) => string | undefined = (b) => (b.default ? 'default' : undefined),
+) =>
+  pick(
     `Select a branch of ${project.name}`,
     neon.branches
       .list({ projectId: project.id })
@@ -53,14 +65,15 @@ export async function pickDatabase(neon: Neon): Promise<DatabaseTarget | undefin
       .then((branches) =>
         branches
           .toSorted((a, b) => Number(b.default) - Number(a.default) || a.name.localeCompare(b.name))
-          .map((b) => ({
-            label: b.name,
-            description: b.default ? 'default' : undefined,
-            value: b,
-          })),
+          .map((b) => ({ label: b.name, description: describe(b), value: b })),
       ),
   );
-  if (!branch) return;
+
+export async function pickDatabaseOn(
+  neon: Neon,
+  project: Pick<ProjectListItem, 'id'>,
+  branch: Pick<Branch, 'id' | 'name'>,
+): Promise<DatabaseTarget | undefined> {
   const databases = await neon.postgres.databases.list({
     projectId: project.id,
     branchId: branch.id,
@@ -83,6 +96,13 @@ export async function pickDatabase(neon: Neon): Promise<DatabaseTarget | undefin
     database: database.name,
     role: database.owner_name,
   };
+}
+
+export async function pickDatabase(neon: Neon): Promise<DatabaseTarget | undefined> {
+  const project = await pickProject(neon);
+  if (!project) return;
+  const branch = await pickBranch(neon, project);
+  return branch && pickDatabaseOn(neon, project, branch);
 }
 
 export class SqlEditor implements vscode.Disposable {

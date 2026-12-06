@@ -4,8 +4,8 @@ Browse and manage your [Neon](https://neon.com) Postgres projects, branches, dat
 
 ## Features
 
-- **Projects tree.** Organizations, projects, branches (with compute state), databases, and roles in the Neon activity bar view, down to schemas, tables, views, functions, sequences, columns, indexes, constraints, triggers, and policies.
-- **Branches.** Create and delete branches, reset a branch from its parent (keeping a backup when it has children), copy connection strings, or open a project or branch in the Neon Console.
+- **One branch per workspace.** Each workspace works with one Neon branch, shown in the **Branch** view and the status bar. If a `.env` file in the workspace has a Neon connection string, its branch is picked for you. Otherwise, or to use another one, click the status bar item or run **Switch Branch…**. The view shows the branch's databases and roles, down to schemas, tables, views, functions, sequences, columns, indexes, constraints, triggers, and policies.
+- **Branches.** Create a branch from the current one (the workspace switches to it), delete a branch, reset a branch from its parent (keeping a backup when it has children), copy connection strings, or open the branch in the Neon Console.
 - **Databases and roles.** Create and delete databases. Create admin, read-and-write, or read-only roles; edit a role's attributes and memberships; and copy, reset, or change its password.
 - **Schema editing.** Create, edit, and drop schemas, tables, columns, indexes, views, materialized views, functions, sequences, constraints, foreign keys, triggers, and row-level security policies, and grant or revoke privileges. Each form previews the SQL it will run, and can open it in a SQL editor instead.
 - **SQL editor.** Write SQL in ordinary `.sql` files with completions for your tables and columns. Run the file or the selection with **Ctrl/Cmd+Enter**; results appear in the **Neon** panel, where you can export them as CSV or JSON. Errors are underlined where Postgres found them. The status bar shows, and changes, which database a file runs against.
@@ -17,9 +17,12 @@ Browse and manage your [Neon](https://neon.com) Postgres projects, branches, dat
 
 1. Open the **Neon** view in the activity bar.
 2. Select **Sign in to Neon** and approve the request in your browser, or sign in with an API key.
-3. Expand a project to see its branches, then a branch to see its databases and roles, then a database to see its schemas.
+3. If your `.env` points at a Neon database, its branch is selected for you. Otherwise select **Select Branch** and pick a project and branch.
+4. Expand a database to see its schemas.
 
-Right-click any row for its actions. The most common ones also appear as buttons on the row.
+Branch actions are in the view's title bar and its **…** menu. Right-click any row for its actions; the most common ones also appear as buttons on the row.
+
+A branch you pick yourself stays picked, even if `.env` points somewhere else. **Switch Branch…** offers to go back to the `.env` branch.
 
 ## Commands
 
@@ -28,20 +31,22 @@ All commands are under the **Neon** category in the Command Palette.
 | Command                                    | What it does                                                |
 | ------------------------------------------ | ----------------------------------------------------------- |
 | Sign In / Sign In with API Key… / Sign Out | Connect or disconnect your Neon account                     |
-| Refresh                                    | Reload the projects tree                                    |
+| Refresh                                    | Reload the branch view and look at `.env` files again       |
+| Switch Branch…                             | Choose the project and branch this workspace works with     |
 | New SQL Query                              | Open a SQL editor connected to a database you choose        |
 | Run SQL                                    | Run the SQL file or selection (**Ctrl/Cmd+Enter**)          |
 | Select Database for SQL File…              | Choose which database the current SQL file runs against     |
 | Get Started with Neon                      | Hand an AI agent a prompt to set up a Neon project          |
 | Configure / Enable / Disable MCP Server    | Offer the Neon MCP server to AI agents, or stop offering it |
 
-Everything else, such as creating tables or resetting a branch, is in the row menus in the tree.
+Everything else, such as creating tables or resetting a branch, is in the view's title menu or the row menus.
 
 ## Settings
 
 | Setting                        | Default | Description                                                                                                  |
 | ------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------ |
 | `neon.connectionString.pooled` | `true`  | Copy pooled (PgBouncer) connection strings. Turn off for migrations and tools that need a direct connection. |
+| `neon.detectFromEnv`           | `true`  | Pick the workspace's branch from Neon connection strings in `.env` files.                                    |
 | `neon.mcp.enabled`             | `true`  | Offer the Neon MCP server to AI agents in Chat.                                                              |
 | `neon.mcp.readOnly`            | `false` | Connect agents to the MCP server in read-only mode.                                                          |
 
