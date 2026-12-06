@@ -5,6 +5,7 @@ export default defineConfig(({ mode }) => {
   const production = mode === 'production';
   return {
     publicDir: false,
+    base: './',
     builder: {},
     environments: {
       extension: {
