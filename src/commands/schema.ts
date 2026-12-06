@@ -96,6 +96,22 @@ const askNumber = (title: string, value: string) =>
     validateInput: (v) => (/^-?\d+$/.test(v.trim()) ? undefined : 'Enter a whole number.'),
   });
 
+const confirm = async (message: string, detail: string, action: string) =>
+  (await vscode.window.showWarningMessage(message, { modal: true, detail }, action)) === action;
+
+const behind = (info: { last: string | null; increment: string }, value: string) =>
+  info.last !== null &&
+  (BigInt(info.increment) < 0n
+    ? BigInt(value.trim()) > BigInt(info.last)
+    : BigInt(value.trim()) < BigInt(info.last));
+
+const reuses = (name: string, info: { last: string | null }, value: string) =>
+  confirm(
+    `Move ${name} back to ${value.trim()}?`,
+    `It has already handed out ${info.last}, so new rows can get values that are already in use and fail with duplicate key errors.`,
+    'Move Back',
+  );
+
 const policyFields = (roles: string[], isNew: boolean, rls: boolean): Field[] => [
   { kind: 'text', name: 'name', label: 'Name', required: true },
   ...(isNew
@@ -449,9 +465,19 @@ export function registerSchemaCommands(ctx: Context): void {
     });
   });
 
-  command('neon.reindex', ({ parent: { target, schema }, detail }: DetailNode) =>
-    run(target, `Rebuilding ${detail.name}…`, `REINDEX INDEX ${qualified(schema, detail.name)}`),
-  );
+  command('neon.reindex', async ({ parent: { target, schema, object }, detail }: DetailNode) => {
+    const ok = await confirm(
+      `Rebuild index “${detail.name}”?`,
+      `Writes to ${object.name} wait until the rebuild finishes, which can take a while on a large table.`,
+      'Rebuild',
+    );
+    if (!ok) return;
+    await run(
+      target,
+      `Rebuilding ${detail.name}…`,
+      `REINDEX INDEX ${qualified(schema, detail.name)}`,
+    );
+  });
 
   command('neon.dropIndex', ({ parent: { target, schema }, detail }: DetailNode) =>
     drop(target, 'Index', detail.name, `DROP INDEX ${qualified(schema, detail.name)}`, false),
@@ -496,13 +522,19 @@ export function registerSchemaCommands(ctx: Context): void {
     );
   });
 
-  command('neon.refreshMaterializedView', ({ target, schema, object }: ObjectNode) =>
-    run(
+  command('neon.refreshMaterializedView', async ({ target, schema, object }: ObjectNode) => {
+    const ok = await confirm(
+      `Refresh “${object.name}”?`,
+      'Its query runs again and replaces the stored rows. Reads of the view wait until it finishes.',
+      'Refresh',
+    );
+    if (!ok) return;
+    await run(
       target,
       `Refreshing ${object.name}…`,
       `REFRESH MATERIALIZED VIEW ${qualified(schema, object.name)}`,
-    ),
-  );
+    );
+  });
 
   command('neon.dropView', ({ target, schema, object }: ObjectNode) => {
     const kind = object.detail === 'materialized' ? 'MATERIALIZED VIEW' : 'VIEW';
@@ -622,8 +654,10 @@ export function registerSchemaCommands(ctx: Context): void {
 
   command('neon.restartSequence', async (node: ObjectNode) => {
     const { target, schema, object } = node;
-    const value = await askNumber(`Restart ${object.name} at`, (await sequence(node)).start);
+    const info = await sequence(node);
+    const value = await askNumber(`Restart ${object.name} at`, info.start);
     if (value === undefined) return;
+    if (behind(info, value) && !(await reuses(object.name, info, value))) return;
     await run(
       target,
       `Restarting ${object.name}…`,
@@ -639,6 +673,7 @@ export function registerSchemaCommands(ctx: Context): void {
       info.last ?? info.start,
     );
     if (value === undefined) return;
+    if (behind(info, value) && !(await reuses(object.name, info, value))) return;
     await db.query(target, 'SELECT setval($1::regclass, $2)', [
       qualified(schema, object.name),
       value.trim(),
@@ -881,12 +916,21 @@ export function registerSchemaCommands(ctx: Context): void {
 
   const toggleTrigger =
     (enable: boolean) =>
-    ({ parent: { target, schema, object }, detail }: DetailNode) =>
-      run(
+    async ({ parent: { target, schema, object }, detail }: DetailNode) => {
+      const ok =
+        enable ||
+        (await confirm(
+          `Disable trigger “${detail.name}”?`,
+          `Changes to ${object.name} stop running it until you enable it again, so anything it keeps in sync can fall behind.`,
+          'Disable',
+        ));
+      if (!ok) return;
+      await run(
         target,
         `${enable ? 'Enabling' : 'Disabling'} ${detail.name}…`,
         `ALTER TABLE ${qualified(schema, object.name)} ${enable ? 'ENABLE' : 'DISABLE'} TRIGGER ${q(detail.name)}`,
       );
+    };
   command('neon.enableTrigger', toggleTrigger(true));
   command('neon.disableTrigger', toggleTrigger(false));
 
