@@ -3,7 +3,14 @@ import type { DatabaseTarget, Connections } from './db/connections';
 import { NeonError } from './errors';
 import { html, queryError, webviewOptions } from './panels';
 import type { SqlEditor } from './sql';
-import type { Field, FieldValue, FromWebview, Values } from './webview/protocol';
+import type {
+  Field,
+  FieldValue,
+  FormStatus,
+  FromWebview,
+  ToWebview,
+  Values,
+} from './webview/protocol';
 
 export interface FormSpec {
   title: string;
@@ -33,13 +40,17 @@ export class Forms {
       webviewOptions(this.extensionUri),
     );
     panel.webview.html = html(panel.webview, this.extensionUri, 'form');
-    const post = (message: unknown) => panel.webview.postMessage(message);
-    let busy = false;
+    const post = (message: ToWebview) => panel.webview.postMessage(message);
+    let state: FormStatus = { status: 'editing' };
+    const set = (next: FormStatus) => {
+      state = next;
+      return post({ type: 'formState', ...next });
+    };
 
     panel.webview.onDidReceiveMessage(async (message: FromWebview) => {
       switch (message.type) {
         case 'ready':
-          return post({
+          await post({
             type: 'form',
             title: spec.title,
             description: spec.description,
@@ -48,6 +59,7 @@ export class Forms {
             submitLabel: spec.submitLabel,
             sql: !!spec.sql,
           });
+          return set(state);
         case 'change':
           if (!spec.sql) return;
           try {
@@ -60,13 +72,12 @@ export class Forms {
           try {
             await this.sql.open(spec.target, `${spec.sql(message.values)}\n`);
           } catch (error) {
-            void vscode.window.showErrorMessage(queryError(error).message);
+            await set({ status: 'failed', error: queryError(error) });
           }
           return;
         case 'submit': {
-          if (busy) return;
-          busy = true;
-          await post({ type: 'formState', busy: true });
+          if (state.status === 'submitting') return;
+          await set({ status: 'submitting' });
           try {
             missing(spec.fields, message.values);
             if (spec.submit) {
@@ -82,8 +93,7 @@ export class Forms {
               vscode.window.setStatusBarMessage(`$(check) ${spec.done(message.values)}`, 4000);
             }
           } catch (error) {
-            busy = false;
-            await post({ type: 'formState', busy: false, error: queryError(error) });
+            await set({ status: 'failed', error: queryError(error) });
           }
           return;
         }

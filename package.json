@@ -501,8 +501,18 @@
       },
       {
         "view": "neon.branch",
+        "contents": "Finish signing in to Neon in your browser, or cancel from the notification.",
+        "when": "neon.phase == signingIn"
+      },
+      {
+        "view": "neon.branch",
         "contents": "Select the Neon branch this workspace works with. If a connection string in a .env file points at one of your branches, it’s selected for you.\n[Select Branch](command:neon.switchBranch)",
-        "when": "neon.phase == signedIn && !neon.hasBranch"
+        "when": "neon.phase == signedIn && !neon.hasBranch && !neon.detecting"
+      },
+      {
+        "view": "neon.branch",
+        "contents": "Looking for your Neon branch in this workspace’s .env files…",
+        "when": "neon.phase == signedIn && !neon.hasBranch && neon.detecting"
       }
     ],
     "menus": {

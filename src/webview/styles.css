@@ -13,6 +13,10 @@ body {
   align-items: center;
   gap: 6px;
 }
+.row vscode-progress-ring {
+  width: 16px;
+  height: 16px;
+}
 .toolbar {
   flex-wrap: wrap;
   padding: 6px 0;
@@ -68,6 +72,10 @@ table.clickable tbody tr:hover {
 tbody tr.selected {
   background: var(--vscode-list-activeSelectionBackground);
   color: var(--vscode-list-activeSelectionForeground);
+}
+.grid.stale {
+  opacity: 0.6;
+  pointer-events: none;
 }
 td.null {
   color: var(--vscode-disabledForeground);

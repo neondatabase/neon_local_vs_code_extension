@@ -11,7 +11,16 @@ import {
   type DatabaseTarget,
 } from './db/connections';
 import { NeonError } from './errors';
-import type { FromWebview, QueryError, ResultSet, Row, ToWebview, Value } from './webview/protocol';
+import type {
+  FromWebview,
+  QueryError,
+  ResultSet,
+  Row,
+  TableData,
+  TableState,
+  ToWebview,
+  Value,
+} from './webview/protocol';
 
 const MAX_ROWS = 1000;
 
@@ -57,6 +66,7 @@ export class ResultsView implements vscode.WebviewViewProvider {
   private view?: vscode.WebviewView;
   private state: ToWebview = { type: 'idle' };
   private results: pg.QueryResult[] = [];
+  private run = 0;
 
   constructor(private readonly extensionUri: vscode.Uri) {}
 
@@ -71,16 +81,22 @@ export class ResultsView implements vscode.WebviewViewProvider {
     view.onDidDispose(() => (this.view = undefined));
   }
 
-  running(title: string): void {
+  running(title: string): number {
     this.results = [];
     this.show({ type: 'running', title });
+    return ++this.run;
   }
 
-  failed(title: string, error: unknown): void {
-    this.show({ type: 'error', title, error: queryError(error) });
+  failed(run: number, title: string, error: unknown): void {
+    if (run === this.run) this.show({ type: 'error', title, error: queryError(error) });
   }
 
-  succeeded(title: string, durationMs: number, results: pg.QueryResult[]): void {
+  cancelled(run: number, title: string): void {
+    if (run === this.run) this.show({ type: 'cancelled', title });
+  }
+
+  succeeded(run: number, title: string, durationMs: number, results: pg.QueryResult[]): void {
+    if (run !== this.run) return;
     this.results = results;
     const sets = results.map((result): ResultSet => ({
       command: result.command ?? '',
@@ -93,6 +109,7 @@ export class ResultsView implements vscode.WebviewViewProvider {
   }
 
   clear(): void {
+    this.run++;
     this.results = [];
     this.show({ type: 'idle' });
   }
@@ -133,6 +150,12 @@ export class ResultsView implements vscode.WebviewViewProvider {
   }
 }
 
+class StaleRowError extends NeonError {
+  constructor() {
+    super('That row was changed or deleted since it was loaded.');
+  }
+}
+
 function csvField(value: Value): string {
   if (value === null) return '';
   return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
@@ -143,6 +166,8 @@ export class TableDataPanel {
   private page = 0;
   private pageSize = 100;
   private columns: catalog.Column[] = [];
+  private state: TableState = { status: 'loading', activity: 'Loading rows…' };
+  private loads = 0;
 
   static show(
     extensionUri: vscode.Uri,
@@ -188,37 +213,65 @@ export class TableDataPanel {
   }
 
   private async handle(message: FromWebview): Promise<void> {
-    try {
-      switch (message.type) {
-        case 'page':
-          this.page = Math.max(0, message.page);
-          this.pageSize = message.pageSize;
-          break;
-        case 'insert':
-          await this.edit(...this.insert(message.values));
-          break;
-        case 'update':
-          await this.edit(...this.update(message.key, message.values));
-          break;
-        case 'delete': {
-          const confirmed = await vscode.window.showWarningMessage(
-            `Delete this row from ${this.object.name}?`,
-            { modal: true, detail: 'This cannot be undone.' },
-            'Delete Row',
+    switch (message.type) {
+      case 'ready':
+        if (this.loads === 0) return this.load('Loading rows…');
+        return this.set(this.state);
+      case 'refresh':
+        return this.load('Refreshing…');
+      case 'page':
+        this.page = Math.max(0, message.page);
+        this.pageSize = message.pageSize;
+        return this.load(`Loading rows ${this.page * this.pageSize + 1}–…`);
+      case 'insert':
+      case 'update':
+        try {
+          await this.edit(
+            ...(message.type === 'insert'
+              ? this.insert(message.values)
+              : this.update(message.key, message.values)),
           );
-          if (!confirmed) return;
-          await this.edit(...this.delete(message.key));
-          break;
+        } catch (error) {
+          await this.post({ type: 'saveFailed', error: queryError(error) });
+          if (error instanceof StaleRowError) await this.load('Refreshing…');
+          return;
         }
+        await this.post({ type: 'saved' });
+        return this.load('Refreshing…');
+      case 'delete': {
+        const confirmed = await vscode.window.showWarningMessage(
+          `Delete this row from ${this.object.name}?`,
+          { modal: true, detail: 'This cannot be undone.' },
+          'Delete Row',
+        );
+        if (!confirmed) return;
+        let notice: QueryError | undefined;
+        await this.set({ status: 'loading', activity: 'Deleting row…', data: this.data });
+        try {
+          await this.edit(...this.delete(message.key));
+        } catch (error) {
+          notice = queryError(error);
+        }
+        return this.load('Refreshing…', notice);
       }
-    } catch (error) {
-      void vscode.window.showErrorMessage(queryError(error).message);
+      default:
+        return undefined;
     }
-    await this.load();
   }
 
-  private async load(): Promise<void> {
-    const base = { type: 'table', title: this.title, page: this.page, pageSize: this.pageSize };
+  private get data(): TableData | undefined {
+    return this.state.status === 'failed' ? undefined : this.state.data;
+  }
+
+  private async set(state: TableState): Promise<void> {
+    this.state = state;
+    await this.post({ type: 'table', title: this.title, ...state });
+  }
+
+  private async load(activity: string, notice?: QueryError): Promise<void> {
+    const load = ++this.loads;
+    await this.set({ status: 'loading', activity, data: this.data });
+    let next: TableState;
     try {
       this.columns = await catalog.columns(this.db, this.target, this.schema, this.object.name);
       const keys = this.columns.filter((column) => column.pk);
@@ -234,24 +287,22 @@ export class TableDataPanel {
         });
         return result.rows as Value[][];
       });
-      await this.post({
-        ...base,
-        type: 'table',
-        columns: this.columns,
-        rows: rows.slice(0, this.pageSize),
-        hasMore: rows.length > this.pageSize,
-        readOnly: this.readOnly(),
-      });
+      next = {
+        status: 'ready',
+        notice,
+        data: {
+          columns: this.columns,
+          rows: rows.slice(0, this.pageSize),
+          page: this.page,
+          pageSize: this.pageSize,
+          hasMore: rows.length > this.pageSize,
+          readOnly: this.readOnly(),
+        },
+      };
     } catch (error) {
-      await this.post({
-        ...base,
-        type: 'table',
-        columns: [],
-        rows: [],
-        hasMore: false,
-        error: queryError(error),
-      });
+      next = { status: 'failed', error: queryError(error) };
     }
+    if (load === this.loads) await this.set(next);
   }
 
   private readOnly(): string | undefined {
@@ -307,7 +358,6 @@ export class TableDataPanel {
     const readOnly = this.readOnly();
     if (readOnly) throw new NeonError(readOnly);
     const { rowCount } = await this.db.session(this.target, (client) => client.query(text, values));
-    if (rowCount === 0)
-      throw new NeonError('That row was changed or deleted. Showing the latest rows.');
+    if (rowCount === 0) throw new StaleRowError();
   }
 }

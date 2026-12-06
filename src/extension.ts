@@ -25,7 +25,7 @@ import { branchLabel, WorkspaceBranch } from './workspace';
 
 const CONSOLE_URL = 'https://console.neon.tech/app/projects';
 
-const setPhase = (phase: 'restoring' | 'signedOut' | 'signedIn') =>
+const setPhase = (phase: 'restoring' | 'signedOut' | 'signingIn' | 'signedIn') =>
   vscode.commands.executeCommand('setContext', 'neon.phase', phase);
 
 const promptSignIn = async () => {
@@ -50,15 +50,24 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   status.command = 'neon.switchBranch';
   const showBranch = () => {
     const ref = workspace.current;
+    const detecting = workspace.status === 'detecting';
     view.description = ref ? branchLabel(ref) : undefined;
-    status.text = `$(git-branch) ${ref ? branchLabel(ref) : 'Select Neon Branch'}`;
+    status.text = ref
+      ? `$(git-branch) ${branchLabel(ref)}`
+      : detecting
+        ? '$(sync~spin) Finding Neon Branch…'
+        : '$(git-branch) Select Neon Branch';
     status.tooltip = ref
       ? `Neon branch for this workspace${workspace.source === 'env' ? ', from .env' : ''}. Click to switch.`
-      : 'Select the Neon branch this workspace works with.';
+      : detecting
+        ? 'Looking for a Neon connection string in this workspace’s .env files.'
+        : 'Select the Neon branch this workspace works with.';
+    void vscode.commands.executeCommand('setContext', 'neon.detecting', detecting);
     if (sessions.profile) status.show();
     else status.hide();
     void vscode.commands.executeCommand('setContext', 'neon.hasBranch', !!ref);
   };
+  let shownBranch = workspace.current?.branchId;
   const results = new ResultsView(context.extensionUri);
   const sql = new SqlEditor(context.workspaceState, neon, db, results);
 
@@ -72,7 +81,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     sql,
     workspace.onDidChange(() => {
       showBranch();
-      tree.refresh();
+      if (workspace.current?.branchId !== shownBranch) {
+        shownBranch = workspace.current?.branchId;
+        tree.refresh();
+      }
     }),
     tree.onDidLoadBranch((node) => {
       void vscode.commands.executeCommand(
@@ -137,14 +149,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   registerDataCommands(ctx);
   registerAiCommands(ctx, context);
 
+  const signingIn = async (run: () => Thenable<void>) => {
+    await setPhase('signingIn');
+    try {
+      await run();
+    } finally {
+      if (!sessions.profile) await setPhase('signedOut');
+    }
+  };
+
   command('neon.signIn', async () => {
-    await vscode.window.withProgress(
-      {
-        location: vscode.ProgressLocation.Notification,
-        title: 'Signing in to Neon in your browser…',
-        cancellable: true,
-      },
-      (_, cancellation) => sessions.signIn(cancellation),
+    await signingIn(() =>
+      vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: 'Signing in to Neon in your browser…',
+          cancellable: true,
+        },
+        (_, cancellation) => sessions.signIn(cancellation),
+      ),
     );
     await vscode.commands.executeCommand('neon.branch.focus');
   });
@@ -159,9 +182,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       validateInput: (v) => (v.trim() ? undefined : 'Paste an API key.'),
     });
     if (!key) return;
-    await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title: 'Checking the API key…' },
-      () => sessions.signInWithApiKey(key.trim()),
+    await signingIn(() =>
+      vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: 'Checking the API key…' },
+        () => sessions.signInWithApiKey(key.trim()),
+      ),
     );
     await vscode.commands.executeCommand('neon.branch.focus');
   });

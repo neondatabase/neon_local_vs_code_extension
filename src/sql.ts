@@ -186,8 +186,9 @@ export class SqlEditor implements vscode.Disposable {
 
     this.diagnostics.delete(doc.uri);
     const title = targetLabel(target);
-    this.results.running(title);
+    const run = this.results.running(title);
     const started = performance.now();
+    let cancelled = false;
     try {
       const results = await vscode.window.withProgress(
         {
@@ -197,9 +198,10 @@ export class SqlEditor implements vscode.Disposable {
         },
         (_, cancellation) =>
           this.db.session(target, async (client) => {
-            const cancel = cancellation.onCancellationRequested(
-              () => void this.db.cancel(target, client).catch(() => undefined),
-            );
+            const cancel = cancellation.onCancellationRequested(() => {
+              cancelled = true;
+              void this.db.cancel(target, client).catch(() => undefined);
+            });
             try {
               const result = await client.query({ text, rowMode: 'array', types: rawText });
               return Array.isArray(result) ? (result as pg.QueryResult[]) : [result];
@@ -208,13 +210,14 @@ export class SqlEditor implements vscode.Disposable {
             }
           }),
       );
-      this.results.succeeded(title, performance.now() - started, results);
+      this.results.succeeded(run, title, performance.now() - started, results);
       if (results.some((result) => SCHEMA_CHANGES.has(result.command))) {
         this.catalogs.delete(targetKey(target));
         this.schemaChanged.fire(target);
       }
     } catch (error) {
-      this.results.failed(title, error);
+      if (cancelled) return this.results.cancelled(run, title);
+      this.results.failed(run, title, error);
       if (error instanceof pg.DatabaseError && error.position) {
         const at = doc.positionAt(doc.offsetAt(range.start) + Number(error.position) - 1);
         const word = doc.getWordRangeAtPosition(at) ?? new vscode.Range(at, at.translate(0, 1));

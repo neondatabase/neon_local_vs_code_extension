@@ -73,6 +73,7 @@ export class WorkspaceBranch implements vscode.Disposable {
   readonly onDidChange = this.changed.event;
   private found: BranchRef[] = [];
   private detecting = Promise.resolve();
+  private pending = 0;
   private readonly disposables: vscode.Disposable[];
 
   constructor(
@@ -108,6 +109,10 @@ export class WorkspaceBranch implements vscode.Disposable {
     return this.saved?.source;
   }
 
+  get status(): 'detecting' | 'idle' {
+    return this.pending > 0 ? 'detecting' : 'idle';
+  }
+
   get fromEnv(): readonly BranchRef[] {
     return this.found;
   }
@@ -133,17 +138,28 @@ export class WorkspaceBranch implements vscode.Disposable {
   }
 
   detect(): Promise<void> {
+    if (!this.account()) return this.detecting;
+    this.pending++;
+    this.changed.fire();
     this.detecting = this.detecting.then(async () => {
-      if (!this.account()) return;
-      const enabled = vscode.workspace.getConfiguration('neon').get('detectFromEnv', true);
-      this.found = enabled ? await detect(this.neon).catch(() => []) : [];
-      if (this.source === 'manual') return this.changed.fire();
-      const [first] = this.found;
-      if (first && !same(first, this.current)) await this.select(first, 'env');
-      else if (!first && this.source === 'env') await this.clear();
-      else this.changed.fire();
+      try {
+        await this.detectNow();
+      } finally {
+        this.pending--;
+        this.changed.fire();
+      }
     });
     return this.detecting;
+  }
+
+  private async detectNow(): Promise<void> {
+    if (!this.account()) return;
+    const enabled = vscode.workspace.getConfiguration('neon').get('detectFromEnv', true);
+    this.found = enabled ? await detect(this.neon).catch(() => []) : [];
+    if (this.source === 'manual') return;
+    const [first] = this.found;
+    if (first && !same(first, this.current)) await this.select(first, 'env');
+    else if (!first && this.source === 'env') await this.clear();
   }
 
   dispose(): void {

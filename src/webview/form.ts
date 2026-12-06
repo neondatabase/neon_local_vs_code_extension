@@ -169,7 +169,7 @@ export function form(message: FormMessage) {
   values = structuredClone(message.values);
   fields = message.fields;
   wrappers.clear();
-  preview = message.sql ? h('pre', { class: 'sql' }) : undefined;
+  preview = message.sql ? h('pre', { class: 'sql invalid' }, 'Building the SQL…') : undefined;
   status = h('div');
   actions = [];
   if (message.submitLabel) {
@@ -219,9 +219,16 @@ export function formMessage(message: Extract<ToWebview, { type: 'preview' | 'for
     preview.classList.toggle('invalid', !message.sql);
     return;
   }
-  for (const action of actions) (action as HTMLButtonElement).disabled = message.busy;
-  status?.replaceChildren(
-    message.busy ? h('p', { class: 'muted row' }, h('vscode-progress-ring'), 'Working…') : '',
-    message.error ? errorBox(message.error) : '',
-  );
+  const submitting = message.status === 'submitting';
+  for (const action of actions) (action as HTMLButtonElement).disabled = submitting;
+  switch (message.status) {
+    case 'editing':
+      return status?.replaceChildren();
+    case 'submitting':
+      return status?.replaceChildren(
+        h('p', { class: 'muted row' }, h('vscode-progress-ring'), 'Working…'),
+      );
+    case 'failed':
+      return status?.replaceChildren(errorBox(message.error));
+  }
 }

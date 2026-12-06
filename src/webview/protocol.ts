@@ -59,22 +59,34 @@ export type Field =
 export type FieldValue = string | boolean | string[];
 export type Values = Record<string, FieldValue | Record<string, FieldValue>[]>;
 
+export interface TableData {
+  columns: TableColumn[];
+  rows: Value[][];
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+  readOnly?: string;
+}
+
+export type TableState =
+  | { status: 'loading'; activity: string; data?: TableData }
+  | { status: 'ready'; data: TableData; notice?: QueryError }
+  | { status: 'failed'; error: QueryError };
+
+export type FormStatus =
+  | { status: 'editing' }
+  | { status: 'submitting' }
+  | { status: 'failed'; error: QueryError };
+
 export type ToWebview =
   | { type: 'idle' }
   | { type: 'running'; title: string }
   | { type: 'results'; title: string; durationMs: number; sets: ResultSet[] }
   | { type: 'error'; title: string; error: QueryError }
-  | {
-      type: 'table';
-      title: string;
-      columns: TableColumn[];
-      rows: Value[][];
-      page: number;
-      pageSize: number;
-      hasMore: boolean;
-      readOnly?: string;
-      error?: QueryError;
-    }
+  | { type: 'cancelled'; title: string }
+  | ({ type: 'table'; title: string } & TableState)
+  | { type: 'saved' }
+  | { type: 'saveFailed'; error: QueryError }
   | {
       type: 'form';
       title: string;
@@ -85,7 +97,7 @@ export type ToWebview =
       sql: boolean;
     }
   | { type: 'preview'; sql?: string; error?: string }
-  | { type: 'formState'; busy: boolean; error?: QueryError };
+  | ({ type: 'formState' } & FormStatus);
 
 export type Row = Record<string, Value>;
 export type Format = 'csv' | 'json';
@@ -94,6 +106,7 @@ export type FromWebview =
   | { type: 'ready' }
   | { type: 'export'; set: number; format: Format }
   | { type: 'page'; page: number; pageSize: number }
+  | { type: 'refresh' }
   | { type: 'insert'; values: Row }
   | { type: 'update'; key: Row; values: Row }
   | { type: 'delete'; key: Row }
