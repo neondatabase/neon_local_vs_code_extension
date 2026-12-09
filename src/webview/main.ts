@@ -13,7 +13,10 @@ import '@vscode-elements/elements/dist/vscode-toolbar-button/index.js';
 import styles from './styles.css?inline';
 import { button, errorBox, h, render, send } from './dom';
 import { form as showForm, formMessage } from './form';
+import { columnsButton, count, filterBox, plural, table as table_ } from './grid';
 import type {
+  Format,
+  GridView,
   QueryError,
   ResultSet,
   Row,
@@ -27,86 +30,100 @@ const sheet = new CSSStyleSheet();
 sheet.replaceSync(styles);
 document.adoptedStyleSheets = [sheet];
 
-function grid(
-  columns: string[],
-  rows: Value[][],
-  onRow?: (row: number, open: boolean) => void,
-  selected?: number,
-  stale = false,
-) {
-  return h(
-    'div',
-    { class: stale ? 'grid stale' : 'grid' },
-    h(
-      'table',
-      { class: onRow ? 'clickable' : '' },
-      h('thead', {}, h('tr', {}, ...columns.map((name) => h('th', { title: name }, name)))),
-      h(
-        'tbody',
-        {},
-        ...rows.map((row, index) =>
-          h(
-            'tr',
-            onRow && {
-              class: index === selected ? 'selected' : '',
-              onclick: () => onRow(index, false),
-              ondblclick: () => onRow(index, true),
-            },
-            ...row.map((value) =>
-              value === null
-                ? h('td', { class: 'null' }, 'NULL')
-                : h('td', { title: value.length > 60 ? value : '' }, value),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-function resultSet(set: ResultSet, index: number) {
-  if (!set.columns.length) {
-    return h('p', { class: 'muted' }, `${set.command} ${set.rowCount ?? ''}`.trim());
-  }
-  const shown = set.rows.length;
-  return h(
-    'div',
-    { class: 'set' },
-    h(
-      'div',
-      { class: 'toolbar' },
-      h(
-        'span',
-        { class: 'muted' },
-        `${shown + set.hiddenRows} rows`,
-        set.hiddenRows > 0 && ` (showing the first ${shown}; export includes all)`,
-      ),
-      h('span', { class: 'spacer' }),
-      h('vscode-toolbar-button', {
-        icon: 'export',
-        label: 'Export CSV',
-        title: 'Export CSV',
-        onclick: () => send({ type: 'export', set: index, format: 'csv' }),
-      }),
-      h('vscode-toolbar-button', {
-        icon: 'json',
-        label: 'Export JSON',
-        title: 'Export JSON',
-        onclick: () => send({ type: 'export', set: index, format: 'json' }),
-      }),
-    ),
-    grid(set.columns, set.rows),
-  );
-}
+const spinner = (text: string) => h('p', { class: 'muted row' }, h('vscode-progress-ring'), text);
 
 type ResultsMessage = Extract<
   ToWebview,
   { type: 'idle' | 'running' | 'results' | 'error' | 'cancelled' }
 >;
 
-const spinner = (text: string) => h('p', { class: 'muted row' }, h('vscode-progress-ring'), text);
+interface SetPanel {
+  status: HTMLElement;
+  columns: HTMLElement;
+  csv: HTMLElement;
+  json: HTMLElement;
+  scroller: HTMLElement;
+}
+
+type ResultsScreen =
+  | { status: 'message' }
+  | { status: 'sets'; run: number; panels: (SetPanel | undefined)[] };
+
+let resultsScreen: ResultsScreen = { status: 'message' };
+
+function setStatus(set: ResultSet) {
+  const { total, matched, rows, view } = set;
+  const text = view.filter
+    ? `${count(matched)} of ${plural(total, 'row')} match`
+    : plural(total, 'row');
+  return matched > rows.length ? `${text} · showing the first ${count(rows.length)}` : text;
+}
+
+function updateSet(panel: SetPanel, set: ResultSet, run: number, index: number) {
+  const narrowed = set.view.filter || set.view.hidden.length || set.view.sort;
+  const what = `Export ${plural(set.matched, 'row')}`;
+  const how = narrowed ? ', with the filter, sort, and hidden columns applied' : '';
+  panel.status.textContent = setStatus(set);
+  panel.columns.replaceChildren(
+    columnsButton(set.view, () => send({ type: 'columns', run, set: index })),
+  );
+  panel.csv.title = `${what} as CSV${how}`;
+  panel.json.title = `${what} as JSON${how}`;
+  panel.scroller.replaceChildren(
+    table_({
+      columns: set.columns,
+      rows: set.rows,
+      view: set.view,
+      empty: set.total ? 'No rows match the filter.' : 'No rows.',
+      onSort: (sort) => send({ type: 'sort', run, set: index, sort }),
+    }),
+  );
+}
+
+function resultSet(set: ResultSet, run: number, index: number) {
+  if (!set.columns.length) {
+    return [
+      h('p', { class: 'muted' }, `${set.command} ${set.rowCount ?? ''}`.trim()),
+      undefined,
+    ] as const;
+  }
+  const exportAs = (format: Format, icon: string) =>
+    h('vscode-toolbar-button', {
+      icon,
+      label: `Export ${format.toUpperCase()}`,
+      onclick: () => send({ type: 'export', set: index, format }),
+    });
+  const panel: SetPanel = {
+    status: h('span', { class: 'muted' }),
+    columns: h('span', { class: 'row' }),
+    csv: exportAs('csv', 'export'),
+    json: exportAs('json', 'json'),
+    scroller: h('div', { class: 'grid' }),
+  };
+  updateSet(panel, set, run, index);
+  const filter = filterBox(set.view.filter, (text) =>
+    send({ type: 'filter', run, set: index, filter: text }),
+  );
+  const element = h(
+    'div',
+    { class: 'set' },
+    h(
+      'div',
+      { class: 'toolbar' },
+      filter,
+      panel.status,
+      h('span', { class: 'spacer' }),
+      panel.columns,
+      panel.csv,
+      panel.json,
+    ),
+    panel.scroller,
+  );
+  return [element, panel] as const;
+}
 
 function results(message: ResultsMessage) {
+  resultsScreen = { status: 'message' };
   switch (message.type) {
     case 'idle':
       return render(h('p', { class: 'muted' }, 'Run SQL (Ctrl/Cmd+Enter) to see results here.'));
@@ -117,10 +134,11 @@ function results(message: ResultsMessage) {
     case 'error':
       return render(h('p', { class: 'muted' }, message.title), errorBox(message.error));
     case 'results': {
-      const { sets } = message;
-      const summary = `${message.title} · ${sets.length === 1 ? '1 statement' : `${sets.length} statements`} · ${Math.round(message.durationMs)} ms`;
-      if (sets.length === 1)
-        return render(h('p', { class: 'muted' }, summary), resultSet(sets[0]!, 0));
+      const { sets, run } = message;
+      const built = sets.map((set, i) => resultSet(set, run, i));
+      resultsScreen = { status: 'sets', run, panels: built.map(([, panel]) => panel) };
+      const summary = `${message.title} · ${plural(sets.length, 'statement')} · ${Math.round(message.durationMs)} ms`;
+      if (sets.length === 1) return render(h('p', { class: 'muted' }, summary), built[0]![0]);
       return render(
         h('p', { class: 'muted' }, summary),
         h(
@@ -128,7 +146,7 @@ function results(message: ResultsMessage) {
           { panel: true },
           ...sets.flatMap((set, i) => [
             h('vscode-tab-header', { slot: 'header' }, `${i + 1}: ${set.command}`),
-            h('vscode-tab-panel', {}, resultSet(set, i)),
+            h('vscode-tab-panel', {}, built[i]![0]),
           ]),
         ),
       );
@@ -136,13 +154,34 @@ function results(message: ResultsMessage) {
   }
 }
 
+function resultSetMessage({ run, index, set }: Extract<ToWebview, { type: 'resultSet' }>) {
+  if (resultsScreen.status !== 'sets' || resultsScreen.run !== run) return;
+  const panel = resultsScreen.panels[index];
+  if (!panel) return;
+  const left = panel.scroller.scrollLeft;
+  updateSet(panel, set, run, index);
+  panel.scroller.scrollTo(left, 0);
+}
+
 type TableMessage = Extract<ToWebview, { type: 'table' }>;
+
+interface TableScreen {
+  title: HTMLElement;
+  activity: HTMLElement;
+  actions: HTMLElement;
+  notices: HTMLElement;
+  scroller: HTMLElement;
+  footer: HTMLElement;
+  showingRows: string;
+}
+
 type Mode =
-  | { kind: 'browse'; selected?: number }
+  | { kind: 'starting' }
+  | { kind: 'browse'; screen: TableScreen; selected?: number }
   | { kind: 'edit'; row?: Value[]; changed: Row; saving: boolean; error?: QueryError };
 
 let table: TableMessage | undefined;
-let mode: Mode = { kind: 'browse' };
+let mode: Mode = { kind: 'starting' };
 let editView: { save: HTMLElement; cancel: HTMLElement; status: HTMLElement } | undefined;
 
 const keyOf = (row: Value[], columns: TableColumn[]): Row =>
@@ -151,18 +190,27 @@ const keyOf = (row: Value[], columns: TableColumn[]): Row =>
 const dataOf = (message: TableMessage): TableData | undefined =>
   message.status === 'failed' ? undefined : message.data;
 
+function browse(message: TableMessage) {
+  mode = { kind: 'browse', screen: tableScreen(message.view) };
+  showTable();
+}
+
 function tableMessage(message: Extract<ToWebview, { type: 'table' | 'saved' | 'saveFailed' }>) {
   switch (message.type) {
     case 'table':
       table = message;
-      if (mode.kind === 'browse') {
-        if (message.status === 'ready') mode = { kind: 'browse' };
-        showTable();
+      switch (mode.kind) {
+        case 'starting':
+          return browse(message);
+        case 'browse':
+          if (message.status === 'ready') mode = { kind: 'browse', screen: mode.screen };
+          return showTable();
+        case 'edit':
+          return;
       }
       return;
     case 'saved':
-      mode = { kind: 'browse' };
-      return showTable();
+      return table && browse(table);
     case 'saveFailed':
       if (mode.kind !== 'edit') return;
       mode = { ...mode, saving: false, error: message.error };
@@ -172,19 +220,51 @@ function tableMessage(message: Extract<ToWebview, { type: 'table' | 'saved' | 's
 
 const go = (to: number, size: number) => send({ type: 'page', page: to, pageSize: size });
 
+const rowsKey = (data: TableData, view: GridView) =>
+  JSON.stringify([data.page, data.pageSize, view.sort, view.filter]);
+
+function tableScreen(view: GridView): TableScreen {
+  const filter = filterBox(view.filter, (text) => send({ type: 'filter', filter: text }), 250);
+  const screen: TableScreen = {
+    title: h('strong'),
+    activity: h('span', { class: 'muted row' }),
+    actions: h('span', { class: 'row' }),
+    notices: h('div'),
+    scroller: h('div', { class: 'grid' }),
+    footer: h('div', { class: 'toolbar' }),
+    showingRows: '',
+  };
+  render(
+    h(
+      'div',
+      { class: 'toolbar' },
+      screen.title,
+      filter,
+      screen.activity,
+      h('span', { class: 'spacer' }),
+      screen.actions,
+    ),
+    screen.notices,
+    screen.scroller,
+    screen.footer,
+  );
+  return screen;
+}
+
 function showTable() {
   if (!table || mode.kind !== 'browse') return;
   const state = table;
   const data = dataOf(state);
   const busy = state.status === 'loading';
-  const selected = mode.selected;
+  const { view } = state;
+  const { selected, screen: parts } = mode;
   const editable = !!data && !data.readOnly;
 
   const pick = (index: number, open: boolean) => {
     if (busy || !data) return;
-    mode = { kind: 'browse', selected: index };
+    mode = { kind: 'browse', screen: parts, selected: index };
     if (open) return edit(data.rows[index]);
-    for (const [i, tr] of document.querySelectorAll('tbody tr').entries()) {
+    for (const [i, tr] of parts.scroller.querySelectorAll('tbody tr').entries()) {
       tr.classList.toggle('selected', i === index);
     }
     for (const b of rowActions) (b as HTMLButtonElement).disabled = false;
@@ -216,83 +296,92 @@ function showTable() {
       ]
     : [];
 
-  const toolbar = h(
-    'div',
-    { class: 'toolbar' },
-    h('strong', {}, state.title),
-    busy && data && h('span', { class: 'muted row' }, h('vscode-progress-ring'), state.activity),
-    h('span', { class: 'spacer' }),
-    editable && button('add', 'Add Row', () => edit(), busy),
-    ...rowActions,
-    button('refresh', 'Refresh', () => send({ type: 'refresh' }), busy),
+  parts.title.textContent = state.title;
+  parts.activity.replaceChildren(
+    ...(busy && data ? [h('vscode-progress-ring'), state.activity] : []),
+  );
+  parts.actions.replaceChildren(
+    ...[
+      editable && button('add', 'Add Row', () => edit(), busy),
+      ...rowActions,
+      data && columnsButton(view, () => send({ type: 'columns' }), busy),
+      button('refresh', 'Refresh', () => send({ type: 'refresh' }), busy),
+    ].filter((b): b is HTMLElement => !!b),
   );
 
-  const body = (() => {
-    switch (state.status) {
-      case 'failed':
-        return [errorBox(state.error)];
-      case 'loading':
-      case 'ready':
-        if (!data) return [spinner(state.status === 'loading' ? state.activity : '')];
-        return [
-          data.readOnly && h('p', { class: 'muted' }, data.readOnly),
-          state.status === 'ready' && state.notice && errorBox(state.notice),
-          grid(
-            data.columns.map((c) => c.name),
-            data.rows,
-            data.readOnly ? undefined : pick,
-            selected,
-            busy,
-          ),
-        ];
-    }
-  })();
+  parts.notices.replaceChildren(
+    ...[
+      state.status === 'failed' && errorBox(state.error),
+      !data && state.status === 'loading' && spinner(state.activity),
+      data?.readOnly && h('p', { class: 'muted' }, data.readOnly),
+      state.status === 'ready' && state.notice && errorBox(state.notice),
+    ].filter((n): n is HTMLElement => !!n),
+  );
 
-  const footer =
-    data &&
-    h(
-      'div',
-      { class: 'toolbar' },
-      h(
-        'span',
-        { class: 'muted' },
-        data.rows.length
-          ? `Rows ${data.page * data.pageSize + 1}–${data.page * data.pageSize + data.rows.length}`
+  parts.scroller.hidden = !data;
+  parts.scroller.classList.toggle('stale', busy);
+  if (data) {
+    const { scrollLeft, scrollTop } = parts.scroller;
+    const rows = rowsKey(data, view);
+    const newRows = !busy && rows !== parts.showingRows;
+    if (!busy) parts.showingRows = rows;
+    parts.scroller.replaceChildren(
+      table_({
+        columns: data.columns.map((c) => c.name),
+        rows: data.rows,
+        view,
+        empty: view.filter
+          ? data.page > 0
+            ? 'No more rows match the filter.'
+            : 'No rows match the filter.'
           : data.page > 0
-            ? 'No more rows'
-            : 'No rows',
-      ),
-      h('span', { class: 'spacer' }),
-      h('span', { class: 'muted' }, 'Rows per page'),
-      h(
-        'vscode-single-select',
-        {
-          disabled: busy,
-          onchange: (e: Event) => go(0, Number((e.target as HTMLInputElement).value)),
-        },
-        ...[25, 50, 100, 500].map((n) =>
-          h('vscode-option', { value: String(n), selected: n === data.pageSize }, String(n)),
-        ),
-      ),
-      button(
-        'chevron-left',
-        'Previous',
-        () => go(data.page - 1, data.pageSize),
-        busy || data.page === 0,
-      ),
-      button(
-        'chevron-right',
-        'Next',
-        () => go(data.page + 1, data.pageSize),
-        busy || !data.hasMore,
-      ),
+            ? 'No more rows.'
+            : 'No rows.',
+        onSort: (sort) => send({ type: 'sort', sort }),
+        onRow: data.readOnly ? undefined : pick,
+        selected,
+      }),
     );
+    parts.scroller.scrollTo(scrollLeft, newRows ? 0 : scrollTop);
+  }
 
-  const scroll = document.querySelector('.grid');
-  const [top, left] = scroll ? [scroll.scrollTop, scroll.scrollLeft] : [0, 0];
-  render(toolbar, ...body, footer);
-  const next = document.querySelector('.grid');
-  if (next) next.scrollTo(left, top);
+  parts.footer.replaceChildren(
+    ...(data
+      ? [
+          h(
+            'span',
+            { class: 'muted' },
+            data.rows.length
+              ? `Rows ${count(data.page * data.pageSize + 1)}–${count(data.page * data.pageSize + data.rows.length)}${view.filter ? ' matching the filter' : ''}`
+              : '',
+          ),
+          h('span', { class: 'spacer' }),
+          h('span', { class: 'muted' }, 'Rows per page'),
+          h(
+            'vscode-single-select',
+            {
+              disabled: busy,
+              onchange: (e: Event) => go(0, Number((e.target as HTMLInputElement).value)),
+            },
+            ...[25, 50, 100, 500].map((n) =>
+              h('vscode-option', { value: String(n), selected: n === data.pageSize }, String(n)),
+            ),
+          ),
+          button(
+            'chevron-left',
+            'Previous',
+            () => go(data.page - 1, data.pageSize),
+            busy || data.page === 0,
+          ),
+          button(
+            'chevron-right',
+            'Next',
+            () => go(data.page + 1, data.pageSize),
+            busy || !data.hasMore,
+          ),
+        ]
+      : []),
+  );
 }
 
 function edit(row?: Value[]) {
@@ -344,10 +433,7 @@ function edit(row?: Value[]) {
     if (!row) return send({ type: 'insert', values: current.changed });
     send({ type: 'update', key: keyOf(row, columns), values: current.changed });
   };
-  const cancel = () => {
-    mode = { kind: 'browse' };
-    showTable();
-  };
+  const cancel = () => table && browse(table);
   editView = {
     save: h('vscode-button', { onclick: save }, row ? 'Save' : 'Insert'),
     cancel: h('vscode-button', { secondary: true, onclick: cancel }, 'Cancel'),
@@ -382,6 +468,8 @@ window.addEventListener('message', ({ data }: MessageEvent<ToWebview>) => {
     case 'saved':
     case 'saveFailed':
       return tableMessage(data);
+    case 'resultSet':
+      return resultSetMessage(data);
     case 'form':
       return showForm(data);
     case 'preview':

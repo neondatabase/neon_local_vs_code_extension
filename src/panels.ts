@@ -11,8 +11,10 @@ import {
   type DatabaseTarget,
 } from './db/connections';
 import { NeonError } from './errors';
+import { emptyView, Grid, kindOf, likePattern, validView } from './grid';
 import type {
   FromWebview,
+  GridView,
   QueryError,
   ResultSet,
   Row,
@@ -23,6 +25,8 @@ import type {
 } from './webview/protocol';
 
 const MAX_ROWS = 1000;
+const UNDEFINED_FUNCTION = '42883';
+const BACKSLASH = "E'\\\\'";
 
 export function html(
   webview: vscode.Webview,
@@ -61,11 +65,23 @@ export function queryError(error: unknown): QueryError {
   return { message: error instanceof Error ? error.message : String(error) };
 }
 
+interface ShownSet {
+  result: pg.QueryResult;
+  grid: Grid;
+}
+
+type ShownResults =
+  | { status: 'none'; lastGrids: Grid[] }
+  | { status: 'shown'; run: number; sets: ShownSet[] };
+
+const sameColumns = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((name, i) => name === b[i]);
+
 export class ResultsView implements vscode.WebviewViewProvider {
   static readonly id = 'neon.results';
   private view?: vscode.WebviewView;
   private state: ToWebview = { type: 'idle' };
-  private results: pg.QueryResult[] = [];
+  private shown: ShownResults = { status: 'none', lastGrids: [] };
   private run = 0;
 
   constructor(private readonly extensionUri: vscode.Uri) {}
@@ -77,12 +93,18 @@ export class ResultsView implements vscode.WebviewViewProvider {
     view.webview.onDidReceiveMessage((message: FromWebview) => {
       if (message.type === 'ready') void view.webview.postMessage(this.state);
       if (message.type === 'export') void this.export(message.set, message.format);
+      if (message.type === 'filter') {
+        this.changeView(message.run, message.set, { filter: message.filter });
+      }
+      if (message.type === 'sort')
+        this.changeView(message.run, message.set, { sort: message.sort });
+      if (message.type === 'columns') void this.pickColumns(message.run, message.set);
     });
     view.onDidDispose(() => (this.view = undefined));
   }
 
   running(title: string): number {
-    this.results = [];
+    this.forget();
     this.show({ type: 'running', title });
     return ++this.run;
   }
@@ -97,21 +119,77 @@ export class ResultsView implements vscode.WebviewViewProvider {
 
   succeeded(run: number, title: string, durationMs: number, results: pg.QueryResult[]): void {
     if (run !== this.run) return;
-    this.results = results;
-    const sets = results.map((result): ResultSet => ({
-      command: result.command ?? '',
-      rowCount: result.rowCount,
-      columns: result.fields.map((field) => field.name),
-      rows: result.rows.slice(0, MAX_ROWS) as Value[][],
-      hiddenRows: Math.max(0, result.rows.length - MAX_ROWS),
-    }));
-    this.show({ type: 'results', title, durationMs, sets });
+    const lastGrids = this.shown.status === 'none' ? this.shown.lastGrids : [];
+    const shown = results.map((result, i): ShownSet => {
+      const columns = result.fields.map((field) => field.name);
+      const last = lastGrids[i];
+      const view = last && sameColumns(last.columns, columns) ? last.view : emptyView();
+      const kinds = result.fields.map((field) => kindOf(field.dataTypeID));
+      return { result, grid: new Grid(columns, result.rows as Value[][], kinds, view) };
+    });
+    this.shown = { status: 'shown', run, sets: shown };
+    const sets = shown.map((set) => this.resultSet(set));
+    this.show({ type: 'results', run, title, durationMs, sets });
   }
 
   clear(): void {
     this.run++;
-    this.results = [];
+    this.forget();
     this.show({ type: 'idle' });
+  }
+
+  private forget(): void {
+    const lastGrids =
+      this.shown.status === 'shown' ? this.shown.sets.map((set) => set.grid) : this.shown.lastGrids;
+    this.shown = { status: 'none', lastGrids };
+  }
+
+  private shownSet(index: number | undefined, run = this.run): ShownSet | undefined {
+    if (this.shown.status !== 'shown' || this.shown.run !== run || index === undefined) {
+      return undefined;
+    }
+    return this.shown.sets[index];
+  }
+
+  private resultSet({ result, grid }: ShownSet): ResultSet {
+    const shown = grid.apply();
+    return {
+      command: result.command ?? '',
+      rowCount: result.rowCount,
+      columns: grid.columns,
+      rows: shown.slice(0, MAX_ROWS).map((row) => grid.rows[row]!),
+      total: grid.rows.length,
+      matched: shown.length,
+      view: grid.view,
+    };
+  }
+
+  private changeView(
+    run: number | undefined,
+    index: number | undefined,
+    change: Partial<GridView>,
+  ): void {
+    const shown = this.shownSet(index, run);
+    if (!shown || index === undefined || this.state.type !== 'results') return;
+    shown.grid.view = validView({ ...shown.grid.view, ...change }, shown.grid.columns.length);
+    const set = this.resultSet(shown);
+    this.state = { ...this.state, sets: this.state.sets.with(index, set) };
+    void this.view?.webview.postMessage({ type: 'resultSet', run: this.run, index, set });
+  }
+
+  private async pickColumns(run: number | undefined, index: number | undefined): Promise<void> {
+    const shown = this.shownSet(index, run);
+    if (!shown?.grid.columns.length) return;
+    const { grid } = shown;
+    const hidden = await pickVisible(
+      grid.columns.map((name, i) => ({
+        name,
+        detail:
+          grid.columns.indexOf(name) !== grid.columns.lastIndexOf(name) ? `column ${i + 1}` : '',
+      })),
+      grid.view.hidden,
+    );
+    if (hidden && this.shownSet(index, run) === shown) this.changeView(run, index, { hidden });
   }
 
   private show(state: ToWebview): void {
@@ -125,8 +203,8 @@ export class ResultsView implements vscode.WebviewViewProvider {
   }
 
   private async export(index: number, format: 'csv' | 'json'): Promise<void> {
-    const result = this.results[index];
-    if (!result) return;
+    const grid = this.shownSet(index)?.grid;
+    if (!grid) return;
     const uri = await vscode.window.showSaveDialog({
       defaultUri: vscode.Uri.joinPath(
         vscode.workspace.workspaceFolders?.[0]?.uri ?? vscode.Uri.file(homedir()),
@@ -135,8 +213,9 @@ export class ResultsView implements vscode.WebviewViewProvider {
       filters: format === 'csv' ? { CSV: ['csv'] } : { JSON: ['json'] },
     });
     if (!uri) return;
-    const names = result.fields.map((field) => field.name);
-    const rows = result.rows as Value[][];
+    const columns = grid.visible;
+    const names = columns.map((c) => grid.columns[c]!);
+    const rows = grid.apply().map((r) => columns.map((c) => grid.rows[r]![c] ?? null));
     const text =
       format === 'csv'
         ? [names, ...rows].map((row) => row.map(csvField).join(',')).join('\r\n')
@@ -149,6 +228,40 @@ export class ResultsView implements vscode.WebviewViewProvider {
     vscode.window.setStatusBarMessage(`$(check) Exported ${rows.length} rows`, 3000);
   }
 }
+
+async function pickVisible(
+  columns: { name: string; detail: string }[],
+  hidden: number[],
+): Promise<number[] | undefined> {
+  const items = columns.map((column, index) => ({
+    label: column.name,
+    description: column.detail,
+    picked: !hidden.includes(index),
+    index,
+  }));
+  const picked = await vscode.window.showQuickPick(items, {
+    canPickMany: true,
+    title: 'Columns',
+    placeHolder: 'Choose the columns to show',
+    matchOnDescription: true,
+  });
+  if (!picked) return undefined;
+  if (!picked.length) {
+    void vscode.window.showWarningMessage('Choose at least one column to show.');
+    return undefined;
+  }
+  const shown = new Set(picked.map((item) => item.index));
+  const next = items.flatMap((item) => (shown.has(item.index) ? [] : [item.index]));
+  return next.length === hidden.length && next.every((i) => hidden.includes(i)) ? undefined : next;
+}
+
+interface NamedView {
+  sort?: { column: string; desc: boolean };
+  filter: string;
+  hidden: Set<string>;
+}
+
+const sameSet = <T>(a: Set<T>, b: Set<T>) => a.size === b.size && [...a].every((x) => b.has(x));
 
 class StaleRowError extends NeonError {
   constructor() {
@@ -168,6 +281,8 @@ export class TableDataPanel {
   private columns: catalog.Column[] = [];
   private state: TableState = { status: 'loading', activity: 'Loading rows…' };
   private loads = 0;
+  private named: NamedView = { filter: '', hidden: new Set() };
+  private readonly sortAsText = new Set<string>();
 
   static show(
     extensionUri: vscode.Uri,
@@ -223,6 +338,25 @@ export class TableDataPanel {
         this.page = Math.max(0, message.page);
         this.pageSize = message.pageSize;
         return this.load(`Loading rows ${this.page * this.pageSize + 1}–…`);
+      case 'filter':
+        return this.setView({ ...this.view, filter: message.filter });
+      case 'sort':
+        return this.setView({ ...this.view, sort: message.sort });
+      case 'columns': {
+        if (!this.columns.length) return;
+        const columns = this.columns;
+        const hidden = await pickVisible(
+          columns.map((c) => ({ name: c.name, detail: c.type })),
+          this.view.hidden,
+        );
+        if (!hidden) return;
+        const names = new Set(hidden.map((i) => columns[i]!.name));
+        const view = this.view;
+        return this.setView({
+          ...view,
+          hidden: this.columns.flatMap((c, i) => (names.has(c.name) ? [i] : [])),
+        });
+      }
       case 'insert':
       case 'update':
         try {
@@ -263,9 +397,40 @@ export class TableDataPanel {
     return this.state.status === 'failed' ? undefined : this.state.data;
   }
 
+  private get view(): GridView {
+    const { sort, filter, hidden } = this.named;
+    const column = sort ? this.columns.findIndex((c) => c.name === sort.column) : -1;
+    return {
+      filter,
+      hidden: this.columns.flatMap((c, i) => (hidden.has(c.name) ? [i] : [])),
+      ...(sort && column >= 0 && { sort: { column, desc: sort.desc } }),
+    };
+  }
+
+  private async setView(next: GridView): Promise<void> {
+    const view = validView(next, this.columns.length);
+    const column = view.sort && this.columns[view.sort.column];
+    const before = this.named;
+    const after: NamedView = {
+      filter: view.filter,
+      hidden: new Set(view.hidden.map((i) => this.columns[i]!.name)),
+      ...(column && { sort: { column: column.name, desc: view.sort!.desc } }),
+    };
+    this.named = after;
+    const sorted =
+      after.sort?.column !== before.sort?.column || after.sort?.desc !== before.sort?.desc;
+    const filtered =
+      after.filter !== before.filter || (!!after.filter && !sameSet(after.hidden, before.hidden));
+    if (sorted || filtered) {
+      this.page = 0;
+      return this.load(filtered ? 'Filtering…' : 'Sorting…');
+    }
+    await this.set(this.state);
+  }
+
   private async set(state: TableState): Promise<void> {
     this.state = state;
-    await this.post({ type: 'table', title: this.title, ...state });
+    await this.post({ type: 'table', title: this.title, view: this.view, ...state });
   }
 
   private async load(activity: string, notice?: QueryError): Promise<void> {
@@ -274,19 +439,22 @@ export class TableDataPanel {
     let next: TableState;
     try {
       this.columns = await catalog.columns(this.db, this.target, this.schema, this.object.name);
-      const keys = this.columns.filter((column) => column.pk);
-      const order = keys.length
-        ? ` ORDER BY ${keys.map((c) => quoteIdent(c.name)).join(', ')}`
-        : '';
-      const rows = await this.db.session(this.target, async (client) => {
-        const result = await client.query({
-          text: `SELECT * FROM ${this.table}${order} LIMIT $1 OFFSET $2`,
-          values: [this.pageSize + 1, this.page * this.pageSize],
-          rowMode: 'array',
-          types: rawText,
-        });
-        return result.rows as Value[][];
-      });
+      this.forgetMissingColumns();
+      let rows: Value[][];
+      try {
+        rows = await this.fetch();
+      } catch (error) {
+        const column = this.named.sort?.column;
+        if (
+          !(error instanceof pg.DatabaseError && error.code === UNDEFINED_FUNCTION) ||
+          column === undefined ||
+          this.sortAsText.has(column)
+        ) {
+          throw error;
+        }
+        this.sortAsText.add(column);
+        rows = await this.fetch();
+      }
       next = {
         status: 'ready',
         notice,
@@ -303,6 +471,50 @@ export class TableDataPanel {
       next = { status: 'failed', error: queryError(error) };
     }
     if (load === this.loads) await this.set(next);
+  }
+
+  private forgetMissingColumns(): void {
+    const names = new Set(this.columns.map((c) => c.name));
+    const { sort, filter } = this.named;
+    const hidden = new Set([...this.named.hidden].filter((name) => names.has(name)));
+    this.named = {
+      filter,
+      hidden: hidden.size >= names.size ? new Set() : hidden,
+      ...(sort && names.has(sort.column) && { sort }),
+    };
+  }
+
+  private fetch(): Promise<Value[][]> {
+    const values: unknown[] = [this.pageSize + 1, this.page * this.pageSize];
+    let where = '';
+    const { sort, filter, hidden } = this.named;
+    if (filter) {
+      const visible = this.columns.filter((c) => !hidden.has(c.name));
+      const matches = visible.map(
+        (c) => `${quoteIdent(c.name)}::text ILIKE $3 ESCAPE ${BACKSLASH}`,
+      );
+      if (matches.length) values.push(likePattern(filter));
+      where = ` WHERE ${matches.join(' OR ') || 'false'}`;
+    }
+    const terms: string[] = [];
+    if (sort) {
+      const column = quoteIdent(sort.column);
+      const expression = this.sortAsText.has(sort.column) ? `${column}::text` : column;
+      terms.push(`${expression} ${sort.desc ? 'DESC' : 'ASC'}`);
+    }
+    for (const key of this.columns) {
+      if (key.pk && key.name !== sort?.column) terms.push(quoteIdent(key.name));
+    }
+    const order = terms.length ? ` ORDER BY ${terms.join(', ')}` : '';
+    return this.db.session(this.target, async (client) => {
+      const result = await client.query({
+        text: `SELECT * FROM ${this.table}${where}${order} LIMIT $1 OFFSET $2`,
+        values,
+        rowMode: 'array',
+        types: rawText,
+      });
+      return result.rows as Value[][];
+    });
   }
 
   private readOnly(): string | undefined {

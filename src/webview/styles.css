@@ -170,3 +170,52 @@ pre.sql.invalid {
 [hidden] {
   display: none !important;
 }
+vscode-textfield.filter {
+  width: 220px;
+  max-width: 100%;
+}
+vscode-textfield.filter .codicon-filter {
+  display: flex;
+  align-items: center;
+  padding-left: 4px;
+  opacity: 0.8;
+}
+th.sortable {
+  cursor: pointer;
+  user-select: none;
+}
+th.sortable:hover {
+  background-image: linear-gradient(
+    var(--vscode-list-hoverBackground),
+    var(--vscode-list-hoverBackground)
+  );
+}
+th.sortable:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+th .th {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+th .name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+th .codicon.sort {
+  flex: none;
+  font-size: 12px;
+}
+th .codicon.sort.off {
+  visibility: hidden;
+}
+th.sortable:hover .codicon.sort.off {
+  visibility: visible;
+  opacity: 0.4;
+}
+td.empty {
+  padding: 12px 8px;
+  font-style: italic;
+}

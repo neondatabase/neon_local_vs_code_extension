@@ -1,11 +1,24 @@
 export type Value = string | null;
 
+export interface GridSort {
+  column: number;
+  desc: boolean;
+}
+
+export interface GridView {
+  sort?: GridSort;
+  filter: string;
+  hidden: number[];
+}
+
 export interface ResultSet {
   command: string;
   rowCount: number | null;
   columns: string[];
   rows: Value[][];
-  hiddenRows: number;
+  total: number;
+  matched: number;
+  view: GridView;
 }
 
 export interface QueryError {
@@ -81,10 +94,11 @@ export type FormStatus =
 export type ToWebview =
   | { type: 'idle' }
   | { type: 'running'; title: string }
-  | { type: 'results'; title: string; durationMs: number; sets: ResultSet[] }
+  | { type: 'results'; run: number; title: string; durationMs: number; sets: ResultSet[] }
+  | { type: 'resultSet'; run: number; index: number; set: ResultSet }
   | { type: 'error'; title: string; error: QueryError }
   | { type: 'cancelled'; title: string }
-  | ({ type: 'table'; title: string } & TableState)
+  | ({ type: 'table'; title: string; view: GridView } & TableState)
   | { type: 'saved' }
   | { type: 'saveFailed'; error: QueryError }
   | {
@@ -105,6 +119,9 @@ export type Format = 'csv' | 'json';
 export type FromWebview =
   | { type: 'ready' }
   | { type: 'export'; set: number; format: Format }
+  | { type: 'filter'; filter: string; run?: number; set?: number }
+  | { type: 'sort'; sort?: GridSort; run?: number; set?: number }
+  | { type: 'columns'; run?: number; set?: number }
   | { type: 'page'; page: number; pageSize: number }
   | { type: 'refresh' }
   | { type: 'insert'; values: Row }
