@@ -284,12 +284,13 @@ class StaleRowError extends NeonError {
   }
 }
 
-const JSON_NUMBERS = new Set([21, 23, 700, 701]);
+const { BOOL, JSON: JSON_TYPE, JSONB, INT2, INT4, FLOAT4, FLOAT8 } = pg.types.builtins;
+const JSON_NUMBERS = new Set<number>([INT2, INT4, FLOAT4, FLOAT8]);
 
 function jsonValue(value: Value, type: number): unknown {
   if (value === null) return null;
-  if (type === 16) return value === 't';
-  if (type === 114 || type === 3802) return JSON.parse(value);
+  if (type === BOOL) return value === 't';
+  if (type === JSON_TYPE || type === JSONB) return JSON.parse(value);
   if (JSON_NUMBERS.has(type) && Number.isFinite(Number(value))) return Number(value);
   return value;
 }

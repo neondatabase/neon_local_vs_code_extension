@@ -3,8 +3,10 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { open, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, extname } from 'node:path';
-import { Transform } from 'node:stream';
+import { createInterface } from 'node:readline';
+import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { CsvError, parse } from 'csv-parse/sync';
 import { from as copyFrom, to as copyTo } from 'pg-copy-streams';
 import type { Context } from '../context';
 import * as catalog from '../db/catalog';
@@ -17,25 +19,18 @@ async function csvHeader(path: string): Promise<string[]> {
   const file = await open(path);
   try {
     const { buffer, bytesRead } = await file.read(Buffer.alloc(64 * 1024), 0, 64 * 1024, 0);
-    const text = buffer.subarray(0, bytesRead).toString('utf8').replace(/^﻿/, '');
-    const fields: string[] = [];
-    let field = '';
-    let quoted = false;
-    for (let i = 0; i < text.length; i++) {
-      const ch = text[i]!;
-      if (quoted) {
-        if (ch === '"' && text[i + 1] === '"') field += text[++i];
-        else if (ch === '"') quoted = false;
-        else field += ch;
-      } else if (ch === '"') quoted = true;
-      else if (ch === ',') {
-        fields.push(field);
-        field = '';
-      } else if (ch === '\n' || ch === '\r') break;
-      else field += ch;
+    const [header = []] = parse(buffer.subarray(0, bytesRead), {
+      bom: true,
+      to: 1,
+      trim: true,
+      relax_quotes: true,
+    }) as string[][];
+    return header;
+  } catch (error) {
+    if (error instanceof CsvError) {
+      throw new NeonError('The CSV header row has an unclosed or misplaced quote.');
     }
-    fields.push(field);
-    return fields.map((f) => f.trim());
+    throw error;
   } finally {
     await file.close();
   }
@@ -47,29 +42,15 @@ const unescapeCopy = (line: string) =>
     (_, ch: string) => ({ n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v' })[ch] ?? ch,
   );
 
-function lines(each: (line: string, first: boolean) => string, end = '') {
-  let rest = '';
-  let first = true;
-  return new Transform({
-    transform(chunk: Buffer, _, done) {
-      const parts = (rest + chunk.toString('utf8')).split('\n');
-      rest = parts.pop() ?? '';
-      done(
-        null,
-        parts
-          .map((line) => {
-            const out = each(unescapeCopy(line), first);
-            first = false;
-            return out;
-          })
-          .join(''),
-      );
-    },
-    flush(done) {
-      done(null, (rest ? each(unescapeCopy(rest), first) : '') + end);
-    },
-  });
-}
+const lines = (each: (line: string, first: boolean) => string, end = '') =>
+  async function* (source: Readable) {
+    let first = true;
+    for await (const line of createInterface({ input: source, crlfDelay: Infinity })) {
+      yield each(unescapeCopy(line), first);
+      first = false;
+    }
+    yield end;
+  };
 
 const folder = () => vscode.workspace.workspaceFolders?.[0]?.uri ?? vscode.Uri.file(homedir());
 
@@ -103,6 +84,7 @@ export function registerDataCommands(ctx: Context): void {
       names = [...new Set(parsed.flatMap((r) => Object.keys(r as object)))];
     } else {
       names = await csvHeader(file.fsPath);
+      if (!names.length) throw new NeonError('The CSV file has no header row.');
     }
     const unknown = names.filter((n) => !columns.includes(n));
     if (unknown.length) {

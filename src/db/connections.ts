@@ -113,6 +113,6 @@ export class Connections implements vscode.Disposable {
   }
 }
 
-export const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
+export const quoteIdent = pg.escapeIdentifier;
 export const qualified = (schema: string, name: string) =>
   `${quoteIdent(schema)}.${quoteIdent(name)}`;

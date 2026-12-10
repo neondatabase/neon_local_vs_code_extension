@@ -1,6 +1,5 @@
 import type { FromWebview, QueryError } from './protocol';
 
-declare function acquireVsCodeApi(): { postMessage(message: FromWebview): void };
 const vscode = acquireVsCodeApi();
 export const send = (message: FromWebview) => vscode.postMessage(message);
 

@@ -1,9 +1,10 @@
 import * as vscode from 'vscode';
 import type { Branch, Role } from '@neon/sdk';
+import pg from 'pg';
 import type { Context } from '../context';
 import * as catalog from '../db/catalog';
 import { quoteIdent, type DatabaseTarget } from '../db/connections';
-import { alterRole, literal } from '../ddl';
+import { alterRole } from '../ddl';
 import { flag, list, text } from '../form';
 import { NeonError } from '../errors';
 import type { BranchNode, DatabaseNode, GroupNode, RoleNode } from '../tree';
@@ -338,7 +339,7 @@ export function registerNeonCommands(ctx: Context): void {
     // Neon accepts only plaintext passwords; it hashes them itself.
     await ctx.db.query(
       target,
-      `ALTER ROLE ${quoteIdent(role.name)} WITH PASSWORD ${literal(password)}`,
+      `ALTER ROLE ${quoteIdent(role.name)} WITH PASSWORD ${pg.escapeLiteral(password)}`,
     );
     await ctx.db.close(branch.id);
     vscode.window.setStatusBarMessage(`$(check) Changed the password for ${role.name}`, 4000);

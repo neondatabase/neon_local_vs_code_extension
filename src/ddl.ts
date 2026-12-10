@@ -1,7 +1,6 @@
 import { qualified, quoteIdent as q } from './db/connections';
 import { NeonError } from './errors';
 
-export const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 const lines = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join('\n');
 const need = (value: string, what: string) => {
   if (!value.trim()) throw new NeonError(`Enter ${what}.`);

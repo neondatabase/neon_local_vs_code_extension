@@ -1,3 +1,4 @@
+import pg from 'pg';
 import type { GridView, Value } from './webview/protocol';
 
 export const emptyView = (): GridView => ({ filter: '', hidden: [] });
@@ -21,30 +22,20 @@ export function validView(view: GridView, columns: number): GridView {
 
 type Kind = 'decimal' | 'float' | 'time' | 'text';
 
-const TYPE_OID = {
-  int8: 20,
-  int2: 21,
-  int4: 23,
-  oid: 26,
-  numeric: 1700,
-  float4: 700,
-  float8: 701,
-  date: 1082,
-  timestamp: 1114,
-  timestamptz: 1184,
-} as const;
+const { INT8, INT2, INT4, OID, NUMERIC, FLOAT4, FLOAT8, DATE, TIMESTAMP, TIMESTAMPTZ } =
+  pg.types.builtins;
 
 const KINDS = new Map<number, Kind>([
-  [TYPE_OID.int8, 'decimal'],
-  [TYPE_OID.int2, 'decimal'],
-  [TYPE_OID.int4, 'decimal'],
-  [TYPE_OID.oid, 'decimal'],
-  [TYPE_OID.numeric, 'decimal'],
-  [TYPE_OID.float4, 'float'],
-  [TYPE_OID.float8, 'float'],
-  [TYPE_OID.date, 'time'],
-  [TYPE_OID.timestamp, 'time'],
-  [TYPE_OID.timestamptz, 'time'],
+  [INT8, 'decimal'],
+  [INT2, 'decimal'],
+  [INT4, 'decimal'],
+  [OID, 'decimal'],
+  [NUMERIC, 'decimal'],
+  [FLOAT4, 'float'],
+  [FLOAT8, 'float'],
+  [DATE, 'time'],
+  [TIMESTAMP, 'time'],
+  [TIMESTAMPTZ, 'time'],
 ]);
 
 export const kindOf = (typeId: number): Kind => KINDS.get(typeId) ?? 'text';
