@@ -385,6 +385,7 @@ function showTable() {
             'vscode-single-select',
             {
               disabled: busy,
+              position: 'above',
               onchange: (e: Event) => go(0, Number((e.target as HTMLInputElement).value)),
             },
             ...[25, 50, 100, 500].map((n) =>
