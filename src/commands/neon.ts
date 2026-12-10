@@ -9,6 +9,7 @@ import { flag, list, text } from '../form';
 import { NeonError } from '../errors';
 import type { BranchNode, DatabaseNode, GroupNode, RoleNode } from '../tree';
 
+const INSUFFICIENT_PRIVILEGE = '42501';
 const RESERVED_DATABASES = new Set(['postgres', 'template0', 'template1']);
 const RESERVED_ROLES = new Set([
   'neon_superuser',
@@ -337,10 +338,12 @@ export function registerNeonCommands(ctx: Context): void {
     if (again !== password) return;
     const target = await branchTarget(ctx, node);
     // Neon accepts only plaintext passwords; it hashes them itself.
-    await ctx.db.query(
-      target,
-      `ALTER ROLE ${quoteIdent(role.name)} WITH PASSWORD ${pg.escapeLiteral(password)}`,
-    );
+    const alter = `ALTER ROLE ${quoteIdent(role.name)} WITH PASSWORD ${pg.escapeLiteral(password)}`;
+    await ctx.db.query(target, alter).catch((error: unknown) => {
+      if (!(error instanceof pg.DatabaseError && error.code === INSUFFICIENT_PRIVILEGE))
+        throw error;
+      return ctx.db.query({ ...target, role: role.name }, alter);
+    });
     await ctx.db.close(branch.id);
     vscode.window.setStatusBarMessage(`$(check) Changed the password for ${role.name}`, 4000);
   });
