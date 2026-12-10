@@ -3,6 +3,7 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Context } from '../context';
+import { NeonError } from '../errors';
 
 const MCP_URL = 'https://mcp.neon.tech/mcp';
 const isCursor = () => vscode.env.appName.toLowerCase().includes('cursor');
@@ -22,7 +23,9 @@ async function addToCursor(): Promise<void> {
     config = JSON.parse(await readFile(path, 'utf8')) as typeof config;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      throw new Error(`Couldn’t read ${path}. Fix or remove it, then try again.`, { cause: error });
+      throw new NeonError(`Couldn’t read ${path}. Fix or remove it, then try again.`, {
+        cause: error,
+      });
     }
   }
   config.mcpServers = { ...config.mcpServers, Neon: { url: mcpUrl() } };
