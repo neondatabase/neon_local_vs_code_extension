@@ -13,6 +13,9 @@ body {
   align-items: center;
   gap: 6px;
 }
+.row {
+  min-height: 16px;
+}
 .row vscode-progress-ring {
   width: 16px;
   height: 16px;
@@ -34,9 +37,41 @@ body {
   background: var(--vscode-inputValidation-errorBackground);
   white-space: pre-wrap;
 }
+.screen {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100vh;
+  min-height: 160px;
+  padding-bottom: 12px;
+}
+body:has(> .screen) {
+  padding-bottom: 0;
+}
+.screen > *,
+.set > * {
+  flex: none;
+}
+.screen > vscode-tabs,
+vscode-tab-panel,
+.set {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.screen .grid {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+.screen > .footer {
+  margin-top: auto;
+}
 .grid {
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
   overflow: auto;
-  max-height: calc(100vh - 90px);
   border: 1px solid var(--vscode-panel-border, transparent);
 }
 table {
@@ -69,11 +104,12 @@ table.clickable tbody tr {
 table.clickable tbody tr:hover {
   background: var(--vscode-list-hoverBackground);
 }
-tbody tr.selected {
+tbody tr.selected,
+table.clickable tbody tr.selected:hover {
   background: var(--vscode-list-activeSelectionBackground);
   color: var(--vscode-list-activeSelectionForeground);
 }
-.grid.stale {
+.stale {
   opacity: 0.6;
   pointer-events: none;
 }
@@ -84,8 +120,14 @@ td.null {
 .form {
   display: grid;
   gap: 10px;
-  max-width: 640px;
+  max-width: 760px;
   margin-bottom: 12px;
+}
+.status {
+  max-width: 760px;
+}
+vscode-textfield.null {
+  opacity: 0.5;
 }
 .field {
   display: grid;
@@ -112,17 +154,14 @@ h2 {
   font-size: 1.3em;
   font-weight: 600;
 }
-.form {
-  max-width: 760px;
+h2 + p.muted {
+  margin-top: -8px;
 }
 .label {
   font-weight: 600;
 }
 .help {
   font-size: 0.92em;
-}
-.code {
-  font-family: var(--vscode-editor-font-family);
 }
 .choices {
   display: flex;
@@ -153,7 +192,11 @@ h2 {
 .row-grid > * {
   min-width: 0;
 }
+.sql-preview {
+  margin-top: 12px;
+}
 pre.sql {
+  box-sizing: border-box;
   max-width: 760px;
   margin: 0;
   padding: 8px 10px;

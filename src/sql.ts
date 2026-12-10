@@ -105,6 +105,18 @@ export async function pickDatabase(neon: Neon): Promise<DatabaseTarget | undefin
   return branch && pickDatabaseOn(neon, project, branch);
 }
 
+function howToRun(): string {
+  const keys = process.platform === 'darwin' ? 'Cmd+Enter' : 'Ctrl+Enter';
+  return [
+    `-- Run with ${keys} or the Run SQL button (▶) at the top right of the editor.`,
+    '-- Select part of the text to run only that part.',
+    '-- Results appear in the Query Results panel at the bottom of the window.',
+    '-- The status bar shows which database this runs on; click it to switch.',
+    '',
+    '',
+  ].join('\n');
+}
+
 export class SqlEditor implements vscode.Disposable {
   private readonly untitled = new Map<string, DatabaseTarget>();
   private readonly catalogs = new Map<string, Promise<CatalogColumn[]>>();
@@ -140,11 +152,12 @@ export class SqlEditor implements vscode.Disposable {
     this.updateStatus();
   }
 
-  async open(target: DatabaseTarget, content = '', run = false): Promise<void> {
+  async open(target: DatabaseTarget, sql = '', run = false): Promise<void> {
+    const content = sql ? `${sql}\n${howToRun().trimEnd()}\n` : howToRun();
     const doc = await vscode.workspace.openTextDocument({ language: 'sql', content });
     this.untitled.set(doc.uri.toString(), target);
     const editor = await vscode.window.showTextDocument(doc);
-    const end = doc.positionAt(content.length);
+    const end = doc.positionAt(sql ? sql.length : content.length);
     editor.selection = new vscode.Selection(end, end);
     this.updateStatus();
     if (run) await this.run(editor);

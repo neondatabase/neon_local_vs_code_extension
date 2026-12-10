@@ -47,7 +47,13 @@ interface SetPanel {
 
 type ResultsScreen =
   | { status: 'message' }
-  | { status: 'sets'; run: number; panels: (SetPanel | undefined)[] };
+  | {
+      status: 'sets';
+      run: number;
+      panels: (SetPanel | undefined)[];
+      summary: HTMLElement;
+      content: HTMLElement;
+    };
 
 let resultsScreen: ResultsScreen = { status: 'message' };
 
@@ -122,34 +128,52 @@ function resultSet(set: ResultSet, run: number, index: number) {
   return [element, panel] as const;
 }
 
+const note = (text: string) => h('p', { class: 'muted row' }, text);
+
 function results(message: ResultsMessage) {
+  if (message.type === 'running' && resultsScreen.status === 'sets') {
+    resultsScreen.summary.replaceChildren(
+      h('vscode-progress-ring'),
+      `Running on ${message.title}…`,
+    );
+    resultsScreen.content.classList.add('stale');
+    return;
+  }
   resultsScreen = { status: 'message' };
   switch (message.type) {
     case 'idle':
-      return render(h('p', { class: 'muted' }, 'Run SQL (Ctrl/Cmd+Enter) to see results here.'));
+      return render(note('Run SQL (Ctrl/Cmd+Enter) to see results here.'));
     case 'running':
       return render(spinner(`Running on ${message.title}…`));
     case 'cancelled':
-      return render(h('p', { class: 'muted' }, `Cancelled the query on ${message.title}.`));
+      return render(note(`Cancelled the query on ${message.title}.`));
     case 'error':
-      return render(h('p', { class: 'muted' }, message.title), errorBox(message.error));
+      return render(note(message.title), errorBox(message.error));
     case 'results': {
       const { sets, run } = message;
       const built = sets.map((set, i) => resultSet(set, run, i));
-      resultsScreen = { status: 'sets', run, panels: built.map(([, panel]) => panel) };
-      const summary = `${message.title} · ${plural(sets.length, 'statement')} · ${Math.round(message.durationMs)} ms`;
-      if (sets.length === 1) return render(h('p', { class: 'muted' }, summary), built[0]![0]);
-      return render(
-        h('p', { class: 'muted' }, summary),
-        h(
-          'vscode-tabs',
-          { panel: true },
-          ...sets.flatMap((set, i) => [
-            h('vscode-tab-header', { slot: 'header' }, `${i + 1}: ${set.command}`),
-            h('vscode-tab-panel', {}, built[i]![0]),
-          ]),
-        ),
+      const summary = note(
+        `${message.title} · ${plural(sets.length, 'statement')} · ${Math.round(message.durationMs)} ms`,
       );
+      const content =
+        sets.length === 1
+          ? built[0]![0]
+          : h(
+              'vscode-tabs',
+              { panel: true },
+              ...sets.flatMap((set, i) => [
+                h('vscode-tab-header', { slot: 'header' }, `${i + 1}: ${set.command}`),
+                h('vscode-tab-panel', {}, built[i]![0]),
+              ]),
+            );
+      resultsScreen = {
+        status: 'sets',
+        run,
+        panels: built.map(([, panel]) => panel),
+        summary,
+        content,
+      };
+      return render(h('div', { class: 'screen' }, summary, content));
     }
   }
 }
@@ -167,7 +191,6 @@ type TableMessage = Extract<ToWebview, { type: 'table' }>;
 
 interface TableScreen {
   title: HTMLElement;
-  activity: HTMLElement;
   actions: HTMLElement;
   notices: HTMLElement;
   scroller: HTMLElement;
@@ -227,26 +250,28 @@ function tableScreen(view: GridView): TableScreen {
   const filter = filterBox(view.filter, (text) => send({ type: 'filter', filter: text }), 250);
   const screen: TableScreen = {
     title: h('strong'),
-    activity: h('span', { class: 'muted row' }),
     actions: h('span', { class: 'row' }),
     notices: h('div'),
     scroller: h('div', { class: 'grid' }),
-    footer: h('div', { class: 'toolbar' }),
+    footer: h('div', { class: 'toolbar footer' }),
     showingRows: '',
   };
   render(
     h(
       'div',
-      { class: 'toolbar' },
-      screen.title,
-      filter,
-      screen.activity,
-      h('span', { class: 'spacer' }),
-      screen.actions,
+      { class: 'screen' },
+      h(
+        'div',
+        { class: 'toolbar' },
+        screen.title,
+        filter,
+        h('span', { class: 'spacer' }),
+        screen.actions,
+      ),
+      screen.notices,
+      screen.scroller,
+      screen.footer,
     ),
-    screen.notices,
-    screen.scroller,
-    screen.footer,
   );
   return screen;
 }
@@ -297,9 +322,6 @@ function showTable() {
     : [];
 
   parts.title.textContent = state.title;
-  parts.activity.replaceChildren(
-    ...(busy && data ? [h('vscode-progress-ring'), state.activity] : []),
-  );
   parts.actions.replaceChildren(
     ...[
       editable && button('add', 'Add Row', () => edit(), busy),
@@ -348,13 +370,15 @@ function showTable() {
   parts.footer.replaceChildren(
     ...(data
       ? [
-          h(
-            'span',
-            { class: 'muted' },
-            data.rows.length
-              ? `Rows ${count(data.page * data.pageSize + 1)}–${count(data.page * data.pageSize + data.rows.length)}${view.filter ? ' matching the filter' : ''}`
-              : '',
-          ),
+          busy
+            ? h('span', { class: 'muted row' }, h('vscode-progress-ring'), state.activity)
+            : h(
+                'span',
+                { class: 'muted row' },
+                data.rows.length
+                  ? `Rows ${count(data.page * data.pageSize + 1)}–${count(data.page * data.pageSize + data.rows.length)}${view.filter ? ' matching the filter' : ''}`
+                  : '',
+              ),
           h('span', { class: 'spacer' }),
           h('span', { class: 'muted' }, 'Rows per page'),
           h(
@@ -403,6 +427,8 @@ function edit(row?: Value[]) {
       oninput: (e: Event) => {
         current.changed[column.name] = (e.target as HTMLInputElement).value;
         (nullBox as HTMLInputElement).checked = false;
+        input.classList.remove('null');
+        updateEdit();
       },
     });
     const nullBox = h('vscode-checkbox', {
@@ -411,6 +437,8 @@ function edit(row?: Value[]) {
       onchange: (e: Event) => {
         const isNull = (e.target as HTMLInputElement).checked;
         current.changed[column.name] = isNull ? null : (input as HTMLInputElement).value;
+        input.classList.toggle('null', isNull);
+        updateEdit();
       },
     });
     if (!column.nullable) nullBox.classList.add('placeholder');
@@ -437,24 +465,22 @@ function edit(row?: Value[]) {
   editView = {
     save: h('vscode-button', { onclick: save }, row ? 'Save' : 'Insert'),
     cancel: h('vscode-button', { secondary: true, onclick: cancel }, 'Cancel'),
-    status: h('div'),
+    status: h('div', { class: 'status' }),
   };
   render(
-    h(
-      'div',
-      { class: 'toolbar' },
-      h('strong', {}, row ? 'Edit Row' : 'Add Row'),
-      h('span', { class: 'muted' }, table.title),
-    ),
+    h('h2', {}, row ? 'Edit Row' : 'Add Row'),
+    h('p', { class: 'muted' }, table.title),
     h('div', { class: 'form' }, ...fields),
-    editView.status,
     h('div', { class: 'row' }, editView.save, editView.cancel),
+    editView.status,
   );
+  updateEdit();
 }
 
 function updateEdit() {
   if (mode.kind !== 'edit' || !editView) return;
-  (editView.save as HTMLButtonElement).disabled = mode.saving;
+  const unchanged = !!mode.row && !Object.keys(mode.changed).length;
+  (editView.save as HTMLButtonElement).disabled = mode.saving || unchanged;
   (editView.cancel as HTMLButtonElement).disabled = mode.saving;
   editView.status.replaceChildren(
     mode.saving ? spinner(mode.row ? 'Saving…' : 'Inserting…') : '',

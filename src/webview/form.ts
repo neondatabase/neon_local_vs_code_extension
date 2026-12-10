@@ -80,7 +80,7 @@ function input(field: ScalarField, scope: Record_): HTMLElement {
         },
       };
       if (field.kind === 'textarea') {
-        return h('vscode-textarea', { ...common, rows: 8, class: 'code' });
+        return h('vscode-textarea', { ...common, rows: 8, monospace: true });
       }
       return h('vscode-textfield', {
         ...common,
@@ -170,7 +170,7 @@ export function form(message: FormMessage) {
   fields = message.fields;
   wrappers.clear();
   preview = message.sql ? h('pre', { class: 'sql invalid' }, 'Building the SQL…') : undefined;
-  status = h('div');
+  status = h('div', { class: 'status' });
   actions = [];
   if (message.submitLabel) {
     actions.push(
@@ -204,9 +204,10 @@ export function form(message: FormMessage) {
         ),
       ),
     ),
-    preview && h('div', { class: 'field' }, h('span', { class: 'label' }, 'SQL'), preview),
-    status,
     actions.length > 0 && h('div', { class: 'row' }, ...actions),
+    status,
+    preview &&
+      h('div', { class: 'field sql-preview' }, h('span', { class: 'label' }, 'SQL'), preview),
   );
   updateVisibility();
   if (message.sql) send({ type: 'change', values });
