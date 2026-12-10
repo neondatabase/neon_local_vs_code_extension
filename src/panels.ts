@@ -337,7 +337,8 @@ export class TableDataPanel {
       case 'page':
         this.page = Math.max(0, message.page);
         this.pageSize = message.pageSize;
-        return this.load(`Loading rows ${this.page * this.pageSize + 1}–…`);
+        const first = this.page * this.pageSize + 1;
+        return this.load(`Loading rows ${first}–${first + this.pageSize - 1}…`);
       case 'filter':
         return this.setView({ ...this.view, filter: message.filter });
       case 'sort':
