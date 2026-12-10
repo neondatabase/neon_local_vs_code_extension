@@ -78,6 +78,7 @@ function updateSet(panel: SetPanel, set: ResultSet, run: number, index: number) 
   panel.scroller.replaceChildren(
     table_({
       columns: set.columns,
+      numeric: set.numeric,
       rows: set.rows,
       view: set.view,
       empty: set.total ? 'No rows match the filter.' : 'No rows.',
@@ -209,6 +210,8 @@ type Mode =
 let table: TableMessage | undefined;
 let mode: Mode = { kind: 'starting' };
 let editView: { save: HTMLElement; cancel: HTMLElement; status: HTMLElement } | undefined;
+
+const NUMERIC_TYPE = /^(smallint|integer|bigint|numeric|real|double precision)\b/;
 
 const keyOf = (row: Value[], columns: TableColumn[]): Row =>
   Object.fromEntries(columns.flatMap((c, i) => (c.pk ? [[c.name, row[i] ?? null]] : [])));
@@ -353,6 +356,7 @@ function showTable() {
     parts.scroller.replaceChildren(
       table_({
         columns: data.columns.map((c) => c.name),
+        numeric: data.columns.map((c) => NUMERIC_TYPE.test(c.type)),
         rows: data.rows,
         view,
         empty: view.filter
@@ -425,6 +429,7 @@ function edit(row?: Value[]) {
   mode = current;
   const fields = columns.map((column, i) => {
     const original = row ? (row[i] ?? null) : undefined;
+    const required = !column.nullable && !column.hasDefault && !column.generated;
     const change = (value: Value) => {
       if (row ? value === original : value === '') delete current.changed[column.name];
       else current.changed[column.name] = value;
@@ -461,7 +466,7 @@ function edit(row?: Value[]) {
         h(
           'span',
           { class: 'muted' },
-          ` ${column.type}${column.pk ? ' · primary key' : ''}${column.generated ? ' · generated' : ''}`,
+          ` ${column.type}${column.pk ? ' · primary key' : ''}${column.generated ? ' · generated' : ''}${required ? ' · required' : ''}`,
         ),
       ),
       h('div', { class: 'row' }, input, nullBox),
@@ -499,6 +504,7 @@ function updateEdit() {
     mode.saving ? spinner(mode.row ? 'Saving…' : 'Inserting…') : '',
     mode.error ? errorBox(mode.error) : '',
   );
+  if (mode.error) editView.status.scrollIntoView({ block: 'nearest' });
 }
 
 window.addEventListener('message', ({ data }: MessageEvent<ToWebview>) => {

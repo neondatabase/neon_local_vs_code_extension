@@ -163,6 +163,7 @@ export class ResultsView implements vscode.WebviewViewProvider {
       command: result.command ?? '',
       rowCount: result.rowCount,
       columns: grid.columns,
+      numeric: result.fields.map((field) => /decimal|float/.test(kindOf(field.dataTypeID))),
       rows: shown.slice(0, MAX_ROWS).map((row) => grid.rows[row]!),
       total: grid.rows.length,
       matched: shown.length,
@@ -209,8 +210,9 @@ export class ResultsView implements vscode.WebviewViewProvider {
   }
 
   private async export(index: number, format: 'csv' | 'json'): Promise<void> {
-    const grid = this.shownSet(index)?.grid;
-    if (!grid) return;
+    const shown = this.shownSet(index);
+    if (!shown) return;
+    const { grid, result } = shown;
     const uri = await vscode.window.showSaveDialog({
       defaultUri: vscode.Uri.joinPath(
         vscode.workspace.workspaceFolders?.[0]?.uri ?? vscode.Uri.file(homedir()),
@@ -226,7 +228,14 @@ export class ResultsView implements vscode.WebviewViewProvider {
       format === 'csv'
         ? [names, ...rows].map((row) => row.map(csvField).join(',')).join('\r\n')
         : JSON.stringify(
-            rows.map((row) => Object.fromEntries(names.map((name, i) => [name, row[i]]))),
+            rows.map((row) =>
+              Object.fromEntries(
+                names.map((name, i) => [
+                  name,
+                  jsonValue(row[i] ?? null, result.fields[columns[i]!]!.dataTypeID),
+                ]),
+              ),
+            ),
             null,
             2,
           );
@@ -275,8 +284,19 @@ class StaleRowError extends NeonError {
   }
 }
 
+const JSON_NUMBERS = new Set([21, 23, 700, 701]);
+
+function jsonValue(value: Value, type: number): unknown {
+  if (value === null) return null;
+  if (type === 16) return value === 't';
+  if (type === 114 || type === 3802) return JSON.parse(value);
+  if (JSON_NUMBERS.has(type) && Number.isFinite(Number(value))) return Number(value);
+  return value;
+}
+
 function csvField(value: Value): string {
   if (value === null) return '';
+  if (value === '') return '""';
   return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 }
 
@@ -381,7 +401,9 @@ export class TableDataPanel {
         return this.load('Refreshing…');
       case 'delete': {
         const confirmed = await vscode.window.showWarningMessage(
-          `Delete this row from ${this.object.name}?`,
+          `Delete the row where ${Object.entries(message.key)
+            .map(([name, value]) => `${name} = ${value ?? 'NULL'}`)
+            .join(', ')} from ${this.object.name}?`,
           { modal: true, detail: 'This cannot be undone.' },
           'Delete Row',
         );

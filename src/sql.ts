@@ -29,9 +29,12 @@ const unquote = (name: string) =>
 const pick = <T>(title: string, items: Promise<(vscode.QuickPickItem & { value: T })[]>) =>
   vscode.window.showQuickPick(items, { title, matchOnDescription: true }).then((i) => i?.value);
 
+type Current = { projectId: string; branchId: string } | undefined;
+
 export const pickProject = (
   neon: Neon,
   extra: (vscode.QuickPickItem & { value: undefined })[] = [],
+  current?: string,
 ) =>
   pick(
     'Select a Neon project',
@@ -43,11 +46,17 @@ export const pickProject = (
       );
       return [
         ...extra,
-        ...lists.flat().map(({ org, p }) => ({
-          label: p.name,
-          description: orgs.length > 1 ? org.name : undefined,
-          value: p as Pick<ProjectListItem, 'id' | 'name'> | undefined,
-        })),
+        ...lists
+          .flat()
+          .toSorted((a, b) => Number(b.p.id === current) - Number(a.p.id === current))
+          .map(({ org, p }) => ({
+            label: p.name,
+            description:
+              [p.id === current && 'current', orgs.length > 1 && org.name]
+                .filter(Boolean)
+                .join(' · ') || undefined,
+            value: p as Pick<ProjectListItem, 'id' | 'name'> | undefined,
+          })),
       ];
     }),
   );
@@ -98,10 +107,21 @@ export async function pickDatabaseOn(
   };
 }
 
-export async function pickDatabase(neon: Neon): Promise<DatabaseTarget | undefined> {
-  const project = await pickProject(neon);
+export async function pickDatabase(
+  neon: Neon,
+  current?: Current,
+): Promise<DatabaseTarget | undefined> {
+  const project = await pickProject(neon, [], current?.projectId);
   if (!project) return;
-  const branch = await pickBranch(neon, project);
+  const branches = await neon.branches.list({ projectId: project.id }).all();
+  const branch =
+    branches.length === 1
+      ? branches[0]
+      : await pickBranch(neon, project, (b) =>
+          [b.id === current?.branchId && 'current', b.default && 'default']
+            .filter(Boolean)
+            .join(' · '),
+        );
   return branch && pickDatabaseOn(neon, project, branch);
 }
 
@@ -131,6 +151,7 @@ export class SqlEditor implements vscode.Disposable {
     private readonly neon: Neon,
     private readonly db: Connections,
     private readonly results: ResultsView,
+    private readonly current: () => Current,
   ) {
     this.status.command = 'neon.selectDatabase';
     this.disposables = [
@@ -182,7 +203,7 @@ export class SqlEditor implements vscode.Disposable {
   }
 
   async selectDatabase(doc: vscode.TextDocument): Promise<DatabaseTarget | undefined> {
-    const target = await pickDatabase(this.neon);
+    const target = await pickDatabase(this.neon, this.current());
     if (target) await this.setTarget(doc, target);
     return target;
   }

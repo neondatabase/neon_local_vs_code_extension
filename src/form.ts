@@ -70,6 +70,7 @@ export class Forms {
         case 'openSql':
           if (!spec.sql || !spec.target) return;
           try {
+            missing(spec.fields, message.values);
             await this.sql.open(spec.target, `${spec.sql(message.values)}\n`);
           } catch (error) {
             await set({ status: 'failed', error: queryError(error) });

@@ -69,7 +69,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   };
   let shownBranch = workspace.current?.branchId;
   const results = new ResultsView(context.extensionUri);
-  const sql = new SqlEditor(context.workspaceState, neon, db, results);
+  const sql = new SqlEditor(context.workspaceState, neon, db, results, () => workspace.current);
 
   context.subscriptions.push(
     sessions,
@@ -344,7 +344,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         : node.target
       : workspace.current
         ? await tree.branch().then(({ project, branch }) => pickDatabaseOn(neon, project, branch))
-        : await pickDatabase(neon);
+        : await pickDatabase(neon, workspace.current);
     if (target) await sql.open(target);
   });
 

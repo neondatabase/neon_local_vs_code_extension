@@ -188,9 +188,10 @@ export class BranchTree implements vscode.TreeDataProvider<Node>, vscode.Disposa
           label: GROUPS[kind],
           group: kind,
           parent: node,
-          items: objects
-            .filter((object) => object.kind === kind)
-            .map((object) => ({ kind: 'object', target, schema, object })),
+          items: byName(
+            objects.filter((object) => object.kind === kind),
+            (object) => object.name,
+          ).map((object) => ({ kind: 'object', target, schema, object })),
         }));
       }
       case 'group':
@@ -254,6 +255,11 @@ export class BranchTree implements vscode.TreeDataProvider<Node>, vscode.Disposa
         item.contextValue =
           node.object.detail === 'materialized' ? 'view.materialized' : node.object.kind;
         item.tooltip = `${node.schema}.${node.object.name}`;
+        if (node.object.kind === 'function') {
+          const procedure = node.object.detail === 'procedure';
+          if (procedure) item.iconPath = new vscode.ThemeIcon('play-circle');
+          item.tooltip += procedure ? '\nProcedure' : `\nReturns ${node.object.detail}`;
+        }
         break;
       case 'detail':
         item.iconPath = new vscode.ThemeIcon(node.detail.pk ? 'key' : ICONS[node.detail.kind]);

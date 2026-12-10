@@ -110,7 +110,7 @@ function rows(field: Extract<Field, { kind: 'rows' }>): HTMLElement {
     container.replaceChildren(
       h(
         'div',
-        { class: 'row-grid head' },
+        { class: list.length ? 'row-grid head' : 'row-grid head empty' },
         ...field.fields.map((f) =>
           h('span', { class: 'label' }, f.kind === 'checkbox' ? '' : f.label),
         ),

@@ -12,6 +12,7 @@ function nextSort(view: GridView, column: number): GridSort | undefined {
 
 export interface GridProps {
   columns: string[];
+  numeric?: boolean[];
   rows: Value[][];
   view: GridView;
   empty?: string;
@@ -20,7 +21,7 @@ export interface GridProps {
   selected?: number;
 }
 
-export function table({ columns, rows, view, empty, onSort, onRow, selected }: GridProps) {
+export function table({ columns, numeric, rows, view, empty, onSort, onRow, selected }: GridProps) {
   const hidden = new Set(view.hidden);
   const visible = columns.flatMap((_, i) => (hidden.has(i) ? [] : [i]));
 
@@ -72,7 +73,11 @@ export function table({ columns, rows, view, empty, onSort, onRow, selected }: G
             const value = row[c] ?? null;
             return value === null
               ? h('td', { class: 'null' }, 'NULL')
-              : h('td', { title: value.length > 60 ? value : '' }, value);
+              : h(
+                  'td',
+                  { class: numeric?.[c] ? 'num' : '', title: value.length > 60 ? value : '' },
+                  value,
+                );
           }),
         ),
       )

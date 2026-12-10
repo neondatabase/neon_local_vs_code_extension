@@ -113,6 +113,9 @@ table.clickable tbody tr.selected:hover {
   opacity: 0.6;
   pointer-events: none;
 }
+td.num {
+  text-align: right;
+}
 td.null {
   color: var(--vscode-disabledForeground);
   font-style: italic;
@@ -188,6 +191,9 @@ h2 + p.muted {
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
   align-items: center;
+}
+.row-grid.empty {
+  display: none;
 }
 .row-grid > * {
   min-width: 0;

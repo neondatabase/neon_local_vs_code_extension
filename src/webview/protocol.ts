@@ -15,6 +15,7 @@ export interface ResultSet {
   command: string;
   rowCount: number | null;
   columns: string[];
+  numeric: boolean[];
   rows: Value[][];
   total: number;
   matched: number;
