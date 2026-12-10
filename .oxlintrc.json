@@ -14,5 +14,5 @@
     "import/no-unassigned-import": "off",
     "unicorn/require-post-message-target-origin": "off"
   },
-  "ignorePatterns": ["dist/**"]
+  "ignorePatterns": ["dist/**", "out/**"]
 }

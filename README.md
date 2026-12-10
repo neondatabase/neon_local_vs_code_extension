@@ -77,10 +77,10 @@ npm run check
 
 `check` type-checks, lints, checks formatting, and builds. Open the folder in VS Code and press F5 with **Run Neon Extension** selected to launch an Extension Development Host. Use `npm run watch` to rebuild on change, then run **Developer: Reload Window** in the development window.
 
-The tests live in the `neon-vscode-extension-tests` repository. From there, run them against this checkout:
+End-to-end tests in `test/` run the built extension inside a downloaded copy of VS Code with [`@vscode/test-cli`](https://github.com/microsoft/vscode-test-cli):
 
 ```bash
-./run.sh ../neon_local_vs_code_extension
+npm test
 ```
 
 To build a `.vsix`:
