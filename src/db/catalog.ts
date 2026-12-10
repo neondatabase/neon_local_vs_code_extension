@@ -31,6 +31,7 @@ export interface Column {
   pk: boolean;
   default: string | null;
   identity: boolean;
+  generated: boolean;
 }
 
 export interface CatalogColumn {
@@ -123,7 +124,8 @@ export function columns(
             NOT a.attnotnull AS nullable, a.atthasdef OR a.attidentity <> '' AS "hasDefault",
             coalesce(a.attnum = ANY (i.indkey), false) AS pk,
             CASE WHEN a.attgenerated = '' THEN pg_get_expr(d.adbin, d.adrelid) END AS default,
-            a.attidentity <> '' AS identity
+            a.attidentity <> '' AS identity,
+            a.attidentity = 'a' OR a.attgenerated <> '' AS generated
      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
      JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
      LEFT JOIN pg_index i ON i.indrelid = c.oid AND i.indisprimary

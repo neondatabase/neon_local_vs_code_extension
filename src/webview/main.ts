@@ -129,6 +129,7 @@ function resultSet(set: ResultSet, run: number, index: number) {
 }
 
 const note = (text: string) => h('p', { class: 'muted row' }, text);
+const noticeLines = (notices: string[]) => notices.map((text) => h('p', { class: 'muted' }, text));
 
 function results(message: ResultsMessage) {
   if (message.type === 'running' && resultsScreen.status === 'sets') {
@@ -148,7 +149,7 @@ function results(message: ResultsMessage) {
     case 'cancelled':
       return render(note(`Cancelled the query on ${message.title}.`));
     case 'error':
-      return render(note(message.title), errorBox(message.error));
+      return render(note(message.title), errorBox(message.error), ...noticeLines(message.notices));
     case 'results': {
       const { sets, run } = message;
       const built = sets.map((set, i) => resultSet(set, run, i));
@@ -173,7 +174,9 @@ function results(message: ResultsMessage) {
         summary,
         content,
       };
-      return render(h('div', { class: 'screen' }, summary, content));
+      return render(
+        h('div', { class: 'screen' }, summary, ...noticeLines(message.notices), content),
+      );
     }
   }
 }
@@ -422,11 +425,16 @@ function edit(row?: Value[]) {
   mode = current;
   const fields = columns.map((column, i) => {
     const original = row ? (row[i] ?? null) : undefined;
+    const change = (value: Value) => {
+      if (row ? value === original : value === '') delete current.changed[column.name];
+      else current.changed[column.name] = value;
+    };
     const input = h('vscode-textfield', {
       value: original ?? '',
+      disabled: column.generated,
       placeholder: original === null ? 'NULL' : !row && column.hasDefault ? 'DEFAULT' : '',
       oninput: (e: Event) => {
-        current.changed[column.name] = (e.target as HTMLInputElement).value;
+        change((e.target as HTMLInputElement).value);
         (nullBox as HTMLInputElement).checked = false;
         input.classList.remove('null');
         updateEdit();
@@ -437,12 +445,12 @@ function edit(row?: Value[]) {
       checked: original === null,
       onchange: (e: Event) => {
         const isNull = (e.target as HTMLInputElement).checked;
-        current.changed[column.name] = isNull ? null : (input as HTMLInputElement).value;
+        change(isNull ? null : (input as HTMLInputElement).value);
         input.classList.toggle('null', isNull);
         updateEdit();
       },
     });
-    if (!column.nullable) nullBox.classList.add('placeholder');
+    if (!column.nullable || column.generated) nullBox.classList.add('placeholder');
     return h(
       'label',
       { class: 'field' },
@@ -450,7 +458,11 @@ function edit(row?: Value[]) {
         'span',
         {},
         column.name,
-        h('span', { class: 'muted' }, ` ${column.type}${column.pk ? ' · primary key' : ''}`),
+        h(
+          'span',
+          { class: 'muted' },
+          ` ${column.type}${column.pk ? ' · primary key' : ''}${column.generated ? ' · generated' : ''}`,
+        ),
       ),
       h('div', { class: 'row' }, input, nullBox),
     );

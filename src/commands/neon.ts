@@ -48,12 +48,6 @@ export async function branchTarget(
   };
 }
 
-const branchOf = (node: BranchNode | GroupNode): BranchNode => {
-  if (node.kind === 'branch') return node;
-  if (node.parent.kind !== 'branch') throw new NeonError('Choose a branch.');
-  return node.parent;
-};
-
 async function offerPassword(
   ctx: Context,
   node: RoleNode | BranchNode,
@@ -78,7 +72,7 @@ export function registerNeonCommands(ctx: Context): void {
   const { neon, tree, command } = ctx;
 
   command('neon.resetFromParent', async (node?: BranchNode) => {
-    const { project, branch } = node ?? (await tree.branch());
+    const { project, branch } = node?.kind === 'branch' ? node : await tree.branch();
     const branches = await neon.branches.list({ projectId: project.id }).all();
     const parent = branches.find((b) => b.id === branch.parent_id);
     const children = branches.filter((b) => b.parent_id === branch.id);
@@ -125,7 +119,7 @@ export function registerNeonCommands(ctx: Context): void {
   });
 
   command('neon.createDatabase', async (from?: BranchNode) => {
-    const node = from ?? (await tree.branch());
+    const node = from?.kind === 'branch' ? from : await tree.branch();
     const { project, branch } = node;
     const ids = { projectId: project.id, branchId: branch.id };
     const existing = await neon.postgres.databases.list(ids);
@@ -179,7 +173,12 @@ export function registerNeonCommands(ctx: Context): void {
   });
 
   command('neon.createRole', async (from?: BranchNode | GroupNode) => {
-    const node = from ? branchOf(from) : await tree.branch();
+    const node =
+      from?.kind === 'group' && from.parent.kind === 'branch'
+        ? from.parent
+        : from?.kind === 'branch'
+          ? from
+          : await tree.branch();
     const { project, branch } = node;
     const ids = { projectId: project.id, branchId: branch.id };
     const [roles, databases] = await Promise.all([
@@ -293,6 +292,7 @@ export function registerNeonCommands(ctx: Context): void {
       branchId: node.branch.id,
       roleName: node.role.name,
     });
+    if (!password) throw new NeonError(`${node.role.name} has no password to copy.`);
     await vscode.env.clipboard.writeText(password);
     vscode.window.setStatusBarMessage(`$(check) Copied the password for ${node.role.name}`, 3000);
   });

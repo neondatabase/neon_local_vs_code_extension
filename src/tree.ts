@@ -127,6 +127,7 @@ export class BranchTree implements vscode.TreeDataProvider<Node>, vscode.Disposa
         await this.workspace.clear();
         return [];
       }
+      console.error(error);
       const id = `${node ? key(node) : 'root'}/error`;
       return [{ kind: 'message', id, label: userMessage(error), error: true, retry: node }];
     }

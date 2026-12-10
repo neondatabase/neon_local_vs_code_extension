@@ -37,7 +37,7 @@ export class Forms {
       'neon.form',
       spec.title,
       vscode.ViewColumn.Active,
-      webviewOptions(this.extensionUri),
+      { ...webviewOptions(this.extensionUri), retainContextWhenHidden: true },
     );
     panel.webview.html = html(panel.webview, this.extensionUri, 'form');
     const post = (message: ToWebview) => panel.webview.postMessage(message);

@@ -1,3 +1,4 @@
+import * as net from 'node:net';
 import * as vscode from 'vscode';
 import pg from 'pg';
 import type { Neon } from '../api';
@@ -70,13 +71,29 @@ export class Connections implements vscode.Disposable {
       broken = !(error instanceof pg.DatabaseError);
       throw error;
     } finally {
-      client.release(broken);
+      client.release(broken || client.getTransactionStatus() !== 'I');
     }
   }
 
-  async cancel(target: DatabaseTarget, client: pg.PoolClient): Promise<void> {
-    const pid = (client as unknown as { processID?: number }).processID;
-    if (pid) await this.query(target, 'SELECT pg_cancel_backend($1)', [pid]);
+  async cancel(client: pg.PoolClient): Promise<void> {
+    const { host, port, processID, secretKey } = client as pg.PoolClient & {
+      host: string;
+      port: number;
+      processID: number;
+      secretKey: number;
+    };
+    const request = Buffer.alloc(16);
+    request.writeInt32BE(16, 0);
+    request.writeInt32BE(80877102, 4);
+    request.writeInt32BE(processID, 8);
+    request.writeInt32BE(secretKey, 12);
+    await new Promise<void>((resolve, reject) => {
+      const socket = net.connect({ port, host, timeout: 10_000 }, () =>
+        socket.end(request, resolve),
+      );
+      socket.on('timeout', () => socket.destroy(new Error('The cancel request timed out.')));
+      socket.on('error', reject);
+    });
   }
 
   async close(branchId?: string, database?: string): Promise<void> {

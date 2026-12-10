@@ -33,6 +33,7 @@ export interface TableColumn {
   nullable: boolean;
   hasDefault: boolean;
   pk: boolean;
+  generated: boolean;
 }
 
 export interface Option {
@@ -94,9 +95,16 @@ export type FormStatus =
 export type ToWebview =
   | { type: 'idle' }
   | { type: 'running'; title: string }
-  | { type: 'results'; run: number; title: string; durationMs: number; sets: ResultSet[] }
+  | {
+      type: 'results';
+      run: number;
+      title: string;
+      durationMs: number;
+      sets: ResultSet[];
+      notices: string[];
+    }
   | { type: 'resultSet'; run: number; index: number; set: ResultSet }
-  | { type: 'error'; title: string; error: QueryError }
+  | { type: 'error'; title: string; error: QueryError; notices: string[] }
   | { type: 'cancelled'; title: string }
   | ({ type: 'table'; title: string; view: GridView } & TableState)
   | { type: 'saved' }

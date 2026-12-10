@@ -109,15 +109,21 @@ export class ResultsView implements vscode.WebviewViewProvider {
     return ++this.run;
   }
 
-  failed(run: number, title: string, error: unknown): void {
-    if (run === this.run) this.show({ type: 'error', title, error: queryError(error) });
+  failed(run: number, title: string, error: unknown, notices: string[] = []): void {
+    if (run === this.run) this.show({ type: 'error', title, error: queryError(error), notices });
   }
 
   cancelled(run: number, title: string): void {
     if (run === this.run) this.show({ type: 'cancelled', title });
   }
 
-  succeeded(run: number, title: string, durationMs: number, results: pg.QueryResult[]): void {
+  succeeded(
+    run: number,
+    title: string,
+    durationMs: number,
+    results: pg.QueryResult[],
+    notices: string[] = [],
+  ): void {
     if (run !== this.run) return;
     const lastGrids = this.shown.status === 'none' ? this.shown.lastGrids : [];
     const shown = results.map((result, i): ShownSet => {
@@ -129,7 +135,7 @@ export class ResultsView implements vscode.WebviewViewProvider {
     });
     this.shown = { status: 'shown', run, sets: shown };
     const sets = shown.map((set) => this.resultSet(set));
-    this.show({ type: 'results', run, title, durationMs, sets });
+    this.show({ type: 'results', run, title, durationMs, sets, notices });
   }
 
   clear(): void {
@@ -298,7 +304,7 @@ export class TableDataPanel {
       'neon.tableData',
       object.name,
       vscode.ViewColumn.Active,
-      webviewOptions(extensionUri),
+      { ...webviewOptions(extensionUri), retainContextWhenHidden: true },
     );
     panel.webview.html = html(panel.webview, extensionUri, 'table');
     TableDataPanel.open.set(id, new TableDataPanel(panel, db, target, schema, object));
@@ -503,8 +509,17 @@ export class TableDataPanel {
       const expression = this.sortAsText.has(sort.column) ? `${column}::text` : column;
       terms.push(`${expression} ${sort.desc ? 'DESC' : 'ASC'}`);
     }
-    for (const key of this.columns) {
-      if (key.pk && key.name !== sort?.column) terms.push(quoteIdent(key.name));
+    const keys = this.columns.filter((column) => column.pk);
+    for (const key of keys) {
+      if (key.name !== sort?.column) terms.push(quoteIdent(key.name));
+    }
+    if (sort && !keys.length) {
+      const physical = this.object.kind === 'table' && this.object.detail !== 'foreign';
+      terms.push(
+        ...(physical || this.object.detail === 'materialized'
+          ? ['tableoid', 'ctid']
+          : this.columns.map((column) => `${quoteIdent(column.name)}::text`)),
+      );
     }
     const order = terms.length ? ` ORDER BY ${terms.join(', ')}` : '';
     return this.db.session(this.target, async (client) => {
@@ -532,7 +547,9 @@ export class TableDataPanel {
   }
 
   private known(row: Row): [string, Value][] {
-    return Object.entries(row).filter(([name]) => this.columns.some((c) => c.name === name));
+    return Object.entries(row).filter(([name]) =>
+      this.columns.some((c) => c.name === name && !c.generated),
+    );
   }
 
   private where(key: Row, offset: number): [string, Value[]] {

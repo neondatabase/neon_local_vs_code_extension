@@ -123,6 +123,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         } catch (error) {
           if (isCancellation(error) || isSessionExpired(error)) return;
           if (isNotFound(error)) tree.refresh();
+          console.error(error);
           void vscode.window.showErrorMessage(userMessage(error));
         }
       }),
@@ -239,7 +240,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
 
   command('neon.createBranch', async (node?: BranchNode) => {
-    const { project, branch: parent } = node ?? (await tree.branch());
+    const { project, branch: parent } = node?.kind === 'branch' ? node : await tree.branch();
     const name = await vscode.window.showInputBox({
       title: `Create a branch in ${project.name}`,
       prompt: `Branch from ${parent.name}. You’ll switch to the new branch.`,
@@ -265,7 +266,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
 
   command('neon.deleteBranch', async (node?: BranchNode) => {
-    const { project, branch } = node ?? (await tree.branch());
+    const { project, branch } = node?.kind === 'branch' ? node : await tree.branch();
     if (branch.default) throw new NeonError('The default branch can’t be deleted.');
     const confirmed = await vscode.window.showWarningMessage(
       `Delete branch “${branch.name}”?`,
@@ -297,7 +298,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
 
   command('neon.copyConnectionString', async (from?: BranchNode | DatabaseNode) => {
-    const node = from ?? (await tree.branch());
+    const node = from?.kind === 'branch' || from?.kind === 'database' ? from : await tree.branch();
     const { project, branch } = node;
     let database: Database | undefined;
     if (node.kind === 'database') {
@@ -397,7 +398,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
 
   command('neon.openInConsole', async (node?: BranchNode) => {
-    const { project, branch } = node ?? (await tree.branch());
+    const { project, branch } = node?.kind === 'branch' ? node : await tree.branch();
     await vscode.env.openExternal(
       vscode.Uri.parse(`${CONSOLE_URL}/${project.id}/branches/${branch.id}`),
     );

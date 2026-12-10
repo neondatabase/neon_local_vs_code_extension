@@ -202,6 +202,10 @@ export class SqlEditor implements vscode.Disposable {
     const run = this.results.running(title);
     const started = performance.now();
     let cancelled = false;
+    let leftOpen = false;
+    const notices: string[] = [];
+    const notice = (message: { severity?: string; message?: string }) =>
+      notices.push(`${message.severity}: ${message.message}`);
     try {
       const results = await vscode.window.withProgress(
         {
@@ -213,24 +217,32 @@ export class SqlEditor implements vscode.Disposable {
           this.db.session(target, async (client) => {
             const cancel = cancellation.onCancellationRequested(() => {
               cancelled = true;
-              void this.db.cancel(target, client).catch(() => undefined);
+              void this.db.cancel(client).catch(() => undefined);
             });
+            client.on('notice', notice);
             try {
               const result = await client.query({ text, rowMode: 'array', types: rawText });
+              leftOpen = client.getTransactionStatus() !== 'I';
               return Array.isArray(result) ? (result as pg.QueryResult[]) : [result];
             } finally {
+              client.off('notice', notice);
               cancel.dispose();
             }
           }),
       );
-      this.results.succeeded(run, title, performance.now() - started, results);
+      this.results.succeeded(run, title, performance.now() - started, results, notices);
+      if (leftOpen) {
+        void vscode.window.showWarningMessage(
+          'The query left a transaction open, so it was rolled back. End it with COMMIT to keep its changes.',
+        );
+      }
       if (results.some((result) => SCHEMA_CHANGES.has(result.command))) {
         this.catalogs.delete(targetKey(target));
         this.schemaChanged.fire(target);
       }
     } catch (error) {
       if (cancelled) return this.results.cancelled(run, title);
-      this.results.failed(run, title, error);
+      this.results.failed(run, title, error, notices);
       if (error instanceof pg.DatabaseError && error.position) {
         const at = doc.positionAt(doc.offsetAt(range.start) + Number(error.position) - 1);
         const word = doc.getWordRangeAtPosition(at) ?? new vscode.Range(at, at.translate(0, 1));
