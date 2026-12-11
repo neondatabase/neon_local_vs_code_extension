@@ -33,7 +33,12 @@ export async function startLoopback(
     reply.setHeader('Content-Type', 'text/plain; charset=utf-8');
     reply.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
     reply.setHeader('X-Content-Type-Options', 'nosniff');
-    const url = new URL(request.url ?? '/', redirectUri);
+    const target = request.url ?? '/';
+    if (!URL.canParse(target, redirectUri)) {
+      reply.writeHead(400).end('Bad request.');
+      return;
+    }
+    const url = new URL(target, redirectUri);
     if (request.method !== 'GET' || url.pathname !== '/callback') {
       reply.writeHead(404).end('Not found.');
       return;
