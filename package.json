@@ -35,9 +35,9 @@
     "vsix": "vsce package"
   },
   "devDependencies": {
-    "@neon/sdk": "^7.21.0",
+    "@neon/sdk": "^7.23.1",
     "@types/mocha": "^10.0.10",
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "@types/pg": "^8.23.1",
     "@types/pg-copy-streams": "^1.2.5",
     "@types/vscode": "1.101.0",
@@ -49,12 +49,12 @@
     "@vscode/vsce": "^4.1.1",
     "csv-parse": "^7.0.3",
     "openid-client": "^6.9.1",
-    "oxfmt": "^0.81.0",
-    "oxlint": "^1.96.0",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
     "pg": "^8.23.1",
     "pg-copy-streams": "^7.0.0",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1"
+    "vite": "^8.4.2"
   },
   "overrides": {
     "minimatch": "^11.0.10"
