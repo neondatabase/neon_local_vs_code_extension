@@ -1329,6 +1329,15 @@
         "when": "editorTextFocus && editorLangId == sql && neon.phase == signedIn"
       }
     ],
+    "icons": {
+      "neon-logo": {
+        "description": "Neon logo",
+        "default": {
+          "fontPath": "resources/neon-icons.woff",
+          "fontCharacter": "\\E000"
+        }
+      }
+    },
     "mcpServerDefinitionProviders": [
       {
         "id": "neon.mcp",

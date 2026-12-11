@@ -55,7 +55,7 @@ liveSuite('Signing in to Neon', () => {
 
   liveTest('shows an empty tree and no branch while signed out', async () => {
     assert.deepEqual(await children(), []);
-    assert.ok(!statusTexts().some((text) => text.includes('$(git-branch)')));
+    assert.ok(!statusTexts().some((text) => text.includes('$(neon-logo)')));
   });
 
   liveTest('rejects an API key Neon doesn’t accept', async () => {
@@ -115,7 +115,7 @@ liveSuite('Signing in to Neon', () => {
     const { project, database } = await setup();
     await signIn();
     await useBranch();
-    assert.ok(statusTexts().includes(`$(git-branch) ${project.name} / ${prefix}`));
+    assert.ok(statusTexts().includes(`$(neon-logo) ${project.name} / ${prefix}`));
     await find(database);
   });
 

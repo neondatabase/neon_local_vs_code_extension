@@ -53,10 +53,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const detecting = workspace.status === 'detecting';
     view.description = ref ? branchLabel(ref) : undefined;
     status.text = ref
-      ? `$(git-branch) ${branchLabel(ref)}`
+      ? `$(neon-logo) ${branchLabel(ref)}`
       : detecting
         ? '$(sync~spin) Finding Neon Branch…'
-        : '$(git-branch) Select Neon Branch';
+        : '$(neon-logo) Select Neon Branch';
     status.tooltip = ref
       ? `Neon branch for this workspace${workspace.source === 'env' ? ', from .env' : ''}. Click to switch.`
       : detecting

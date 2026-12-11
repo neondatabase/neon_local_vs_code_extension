@@ -23,7 +23,7 @@ import {
   type Node,
 } from './harness';
 
-const branchStatus = (name: string) => `$(git-branch) ${name}`;
+const branchStatus = (name: string) => `$(neon-logo) ${name}`;
 const showsBranch = async (name: string) =>
   waitFor(() => statusTexts().includes(branchStatus(name)), `the status bar to show ${name}`);
 const branchNode = async () => (await find('Roles')).parent as Node;
