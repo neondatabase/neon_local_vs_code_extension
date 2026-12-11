@@ -15,7 +15,11 @@ export const live = !!apiKey && !!projectId;
 export const prefix = `e2e-${Date.now().toString(36)}`;
 
 const realFetch = globalThis.fetch;
-export const admin = createNeonClient({ apiKey, throwOnError: true, fetch: realFetch });
+export const admin = createNeonClient({
+  apiKey: () => apiKey,
+  throwOnError: true,
+  fetch: realFetch,
+});
 export const neonApiKey = () => apiKey;
 
 export type Node = { kind: string } & Record<string, any>;
