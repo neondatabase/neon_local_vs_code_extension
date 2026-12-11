@@ -5,7 +5,8 @@
     "moduleResolution": "nodenext",
     "types": ["node", "mocha"],
     "noEmit": false,
-    "outDir": "../out/test"
+    "rootDir": "..",
+    "outDir": "../out"
   },
   "include": ["."]
 }

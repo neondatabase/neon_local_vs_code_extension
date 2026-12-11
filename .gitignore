@@ -6,6 +6,7 @@ out/
 *.log
 .DS_Store
 .vscode-test/
+coverage/
 .env
 .env.*
 !.env.example
