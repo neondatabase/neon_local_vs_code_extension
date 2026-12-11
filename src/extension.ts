@@ -383,7 +383,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         }),
       ),
     );
-    // Credentials go in the environment, never in typed text or shell history.
     vscode.window
       .createTerminal({
         name: `psql: ${targetLabel(target)}`,

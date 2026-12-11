@@ -325,7 +325,7 @@ liveSuite('Schema objects', () => {
       'neon.createView',
       await at('sch', 'Views'),
       { name: 'big_orders', query: 'SELECT * FROM sch.orders WHERE amount > 10;' },
-      /^CREATE OR REPLACE VIEW "sch"\."big_orders" AS\nSELECT \* FROM sch\.orders WHERE amount > 10;$/,
+      /^CREATE VIEW "sch"\."big_orders" AS\nSELECT \* FROM sch\.orders WHERE amount > 10;$/,
     );
     await submit(
       'neon.createView',
@@ -375,13 +375,13 @@ liveSuite('Schema objects', () => {
         volatility: 'IMMUTABLE',
         body: 'SELECT x * 2',
       },
-      /^CREATE OR REPLACE FUNCTION "sch"\."double_it"\(x int\)\nRETURNS int\nLANGUAGE sql\nIMMUTABLE\nAS \$fn\$\nSELECT x \* 2\n\$fn\$;$/,
+      /^CREATE FUNCTION "sch"\."double_it"\(x int\)\nRETURNS int\nLANGUAGE sql\nIMMUTABLE\nAS \$fn\$\nSELECT x \* 2\n\$fn\$;$/,
     );
     await submit(
       'neon.createFunction',
       schema,
       { kind: 'procedure', name: 'log_it', body: 'BEGIN RAISE NOTICE $fn$hi$fn$; END;' },
-      /^CREATE OR REPLACE PROCEDURE "sch"\."log_it"\(\)\nLANGUAGE plpgsql\nAS \$fn4\$\n/,
+      /^CREATE PROCEDURE "sch"\."log_it"\(\)\nLANGUAGE plpgsql\nAS \$fn4\$\n/,
     );
     assert.deepEqual(
       (await sql('SELECT sch.double_it(21) AS v')).map((r) => r.v),

@@ -59,6 +59,8 @@ liveSuite('Import, export and models', () => {
       CREATE TABLE dat_s.imp (id int PRIMARY KEY, name text, score int);
       CREATE TABLE dat_s.empty (id int);
       CREATE TABLE dat_s.nocols ();
+      CREATE TABLE dat_s.gen (id int GENERATED ALWAYS AS IDENTITY, name text,
+        twice int GENERATED ALWAYS AS (id * 2) STORED);
       CREATE EXTENSION IF NOT EXISTS citext;
       CREATE TABLE public.model_all (
         id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -88,6 +90,8 @@ liveSuite('Import, export and models', () => {
       'imp.sql',
       'empty.json',
       'nocols.sql',
+      'gen.sql',
+      'gen.json',
       'in.csv',
       'in.json',
     ]) {
@@ -166,6 +170,23 @@ liveSuite('Import, export and models', () => {
     );
     await sql(`TRUNCATE dat_s.imp; ${statements}`);
     assert.equal((await rows()).length, 2);
+
+    await sql(
+      `INSERT INTO dat_s.gen (id, name) OVERRIDING SYSTEM VALUE VALUES (7, E'a\u2028b\u2029c')`,
+    );
+    assert.deepEqual(JSON.parse(await exportAs('JSON', 'gen')), [
+      { id: 7, name: 'a\u2028b\u2029c', twice: 14 },
+    ]);
+    const generated = await exportAs('SQL', 'gen');
+    assert.equal(
+      generated,
+      `INSERT INTO "dat_s"."gen" ("id", "name") OVERRIDING SYSTEM VALUE VALUES ('7', 'a\u2028b\u2029c');\n`,
+    );
+    await sql(`TRUNCATE dat_s.gen; ${generated}`);
+    assert.deepEqual(
+      (await sql('SELECT id, name, twice FROM dat_s.gen')).map((r) => [r.id, r.name, r.twice]),
+      [[7, 'a\u2028b\u2029c', 14]],
+    );
 
     assert.equal(await exportAs('JSON', 'empty'), '[]\n');
     assert.equal(await exportAs('SQL', 'nocols'), '');

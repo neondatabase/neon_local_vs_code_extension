@@ -15,7 +15,6 @@ export class SessionExpiredError extends NeonError {
   }
 }
 
-// The SDK wraps errors thrown by our token callback; look through that wrapper.
 function unwrap(error: unknown): unknown {
   return isNeonError(error) && error.cause instanceof NeonError ? error.cause : error;
 }

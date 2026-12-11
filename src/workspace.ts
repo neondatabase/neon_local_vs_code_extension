@@ -155,7 +155,9 @@ export class WorkspaceBranch implements vscode.Disposable {
   private async detectNow(): Promise<void> {
     if (!this.account()) return;
     const enabled = vscode.workspace.getConfiguration('neon').get('detectFromEnv', true);
-    this.found = enabled ? await detect(this.neon).catch(() => []) : [];
+    const found = enabled ? await detect(this.neon).catch(() => undefined) : [];
+    if (!found) return;
+    this.found = found;
     if (this.source === 'manual') return;
     const [first] = this.found;
     if (first && !same(first, this.current)) await this.select(first, 'env');

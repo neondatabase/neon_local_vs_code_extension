@@ -210,7 +210,6 @@ export class BranchTree implements vscode.TreeDataProvider<Node>, vscode.Disposa
           parent: node,
           detail,
         }));
-        // Tables always show every folder, so each one's menu can create the first item.
         const isTable = object.kind === 'table';
         const groups = Object.entries(DETAIL_GROUPS).flatMap(([kind, title]): Node[] => {
           const members = items.filter((item) => item.detail.kind.split('.')[0] === kind);

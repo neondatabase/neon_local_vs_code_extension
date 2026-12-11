@@ -125,7 +125,6 @@ export function registerAiCommands(ctx: Context, context: vscode.ExtensionContex
     await vscode.env.clipboard.writeText(prompt);
     try {
       if (isCursor()) {
-        // Cursor's chat takes no prompt argument, so paste it once the chat has focus.
         await vscode.commands.executeCommand('aichat.newchataction');
         await new Promise((resolve) => setTimeout(resolve, 150));
         await vscode.commands.executeCommand('editor.action.clipboardPasteAction');

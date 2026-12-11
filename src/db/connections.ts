@@ -43,7 +43,6 @@ export class Connections implements vscode.Disposable {
             connectionTimeoutMillis: 30_000,
             application_name: 'Neon for VS Code',
           });
-          // An idle client dropped by the server must not crash the extension host.
           created.on('error', () => undefined);
           return created;
         });

@@ -343,7 +343,6 @@ export function registerNeonCommands(ctx: Context): void {
       validateInput: (v) => (v !== password ? 'The passwords don’t match.' : undefined),
     });
     if (again !== password) return;
-    // Neon accepts only plaintext passwords; it hashes them itself.
     const alter = `ALTER ROLE ${quoteIdent(role.name)} WITH PASSWORD ${pg.escapeLiteral(password)}`;
     await loading(`Changing the password for ${role.name}…`, async () => {
       const target = await branchTarget(ctx, node);

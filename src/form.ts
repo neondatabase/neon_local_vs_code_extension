@@ -84,7 +84,6 @@ export class Forms {
             if (spec.submit) {
               await spec.submit(message.values);
             } else if (spec.sql && spec.target) {
-              // Several statements in one simple query run as one transaction.
               const text = spec.sql(message.values);
               await this.db.session(spec.target, (client) => client.query(text));
             }

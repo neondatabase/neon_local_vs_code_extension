@@ -2,7 +2,6 @@
 !package.json
 !LICENSE
 !README.md
-!CHANGELOG.md
 !dist/extension.js
 !resources/neon.svg
 !resources/neon-icon.png

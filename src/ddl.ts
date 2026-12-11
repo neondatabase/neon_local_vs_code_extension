@@ -121,7 +121,7 @@ export function createIndex(
 }
 
 export const createView = (schema: string, name: string, query: string, materialized: boolean) =>
-  `CREATE ${materialized ? 'MATERIALIZED VIEW' : 'OR REPLACE VIEW'} ${qualified(schema, need(name, 'a view name'))} AS\n${need(query, 'the view’s query').replace(/;\s*$/, '')};`;
+  `CREATE ${materialized ? 'MATERIALIZED ' : ''}VIEW ${qualified(schema, need(name, 'a view name'))} AS\n${need(query, 'the view’s query').replace(/;\s*$/, '')};`;
 
 export function createFunction(
   schema: string,
@@ -140,7 +140,7 @@ export function createFunction(
   let tag = '$fn$';
   while (body.includes(tag)) tag = `$fn${tag.length}$`;
   return lines(
-    `CREATE OR REPLACE ${procedure ? 'PROCEDURE' : 'FUNCTION'} ${qualified(schema, need(fn.name, 'a name'))}(${fn.args})`,
+    `CREATE ${procedure ? 'PROCEDURE' : 'FUNCTION'} ${qualified(schema, need(fn.name, 'a name'))}(${fn.args})`,
     !procedure && `RETURNS ${need(fn.returns, 'a return type')}`,
     `LANGUAGE ${fn.language}`,
     !procedure && fn.volatility !== 'VOLATILE' && fn.volatility,

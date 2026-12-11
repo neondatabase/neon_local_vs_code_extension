@@ -1,10 +1,9 @@
 import * as vscode from 'vscode';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { open, readFile, stat } from 'node:fs/promises';
+import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, extname } from 'node:path';
-import { createInterface } from 'node:readline';
-import type { Readable } from 'node:stream';
+import { posix } from 'node:path';
+import { Readable, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { CsvError, parse } from 'csv-parse/sync';
 import { from as copyFrom, to as copyTo } from 'pg-copy-streams';
@@ -15,11 +14,48 @@ import { NeonError } from '../errors';
 import { generate, ORMS, type Orm, type Table } from '../models';
 import type { ObjectNode, SchemaNode } from '../tree';
 
-async function csvHeader(path: string): Promise<string[]> {
-  const file = await open(path);
+const HEADER_BYTES = 64 * 1024;
+
+const isLocal = (uri: vscode.Uri) => uri.scheme === 'file';
+
+async function readAll(uri: vscode.Uri): Promise<Buffer> {
+  const bytes = await vscode.workspace.fs.readFile(uri);
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+}
+
+async function readHead(uri: vscode.Uri): Promise<Buffer> {
+  if (!isLocal(uri)) return (await readAll(uri)).subarray(0, HEADER_BYTES);
+  const file = await open(uri.fsPath);
   try {
-    const { buffer, bytesRead } = await file.read(Buffer.alloc(64 * 1024), 0, 64 * 1024, 0);
-    const [header = []] = parse(buffer.subarray(0, bytesRead), {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(HEADER_BYTES), 0, HEADER_BYTES, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await file.close();
+  }
+}
+
+async function readStream(uri: vscode.Uri): Promise<Readable> {
+  return isLocal(uri) ? createReadStream(uri.fsPath) : Readable.from([await readAll(uri)]);
+}
+
+function writeStream(uri: vscode.Uri): Writable {
+  if (isLocal(uri)) return createWriteStream(uri.fsPath);
+  const chunks: Buffer[] = [];
+  return new Writable({
+    write(chunk: Buffer, _encoding, callback) {
+      chunks.push(chunk);
+      callback();
+    },
+    final(callback) {
+      vscode.workspace.fs.writeFile(uri, Buffer.concat(chunks)).then(() => callback(), callback);
+    },
+  });
+}
+
+async function csvHeader(uri: vscode.Uri): Promise<string[]> {
+  const head = await readHead(uri);
+  try {
+    const [header = []] = parse(head, {
       bom: true,
       to: 1,
       trim: true,
@@ -31,8 +67,6 @@ async function csvHeader(path: string): Promise<string[]> {
       throw new NeonError('The CSV header row has an unclosed or misplaced quote.');
     }
     throw error;
-  } finally {
-    await file.close();
   }
 }
 
@@ -42,10 +76,22 @@ const unescapeCopy = (line: string) =>
     (_, ch: string) => ({ n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v' })[ch] ?? ch,
   );
 
+async function* splitLines(source: Readable): AsyncGenerator<string> {
+  const decoder = new TextDecoder();
+  let rest = '';
+  for await (const chunk of source) {
+    const parts = (rest + decoder.decode(chunk as Buffer, { stream: true })).split('\n');
+    rest = parts.pop() ?? '';
+    yield* parts;
+  }
+  rest += decoder.decode();
+  if (rest) yield rest;
+}
+
 const lines = (each: (line: string, first: boolean) => string, end = '') =>
   async function* (source: Readable) {
     let first = true;
-    for await (const line of createInterface({ input: source, crlfDelay: Infinity })) {
+    for await (const line of splitLines(source)) {
       yield each(unescapeCopy(line), first);
       first = false;
     }
@@ -72,12 +118,12 @@ export function registerDataCommands(ctx: Context): void {
         catalog.columns(db, target, schema, object.name),
       )
     ).map((c) => c.name);
-    const json = extname(file.fsPath).toLowerCase() === '.json';
+    const json = posix.extname(file.path).toLowerCase() === '.json';
 
     let names: string[];
     let rows: unknown[] = [];
     if (json) {
-      const parsed: unknown = JSON.parse(await readFile(file.fsPath, 'utf8'));
+      const parsed: unknown = JSON.parse((await readAll(file)).toString('utf8'));
       if (
         !Array.isArray(parsed) ||
         parsed.some((r) => typeof r !== 'object' || r === null || Array.isArray(r))
@@ -87,7 +133,7 @@ export function registerDataCommands(ctx: Context): void {
       rows = parsed;
       names = [...new Set(parsed.flatMap((r) => Object.keys(r as object)))];
     } else {
-      names = await csvHeader(file.fsPath);
+      names = await csvHeader(file);
       if (!names.length) throw new NeonError('The CSV file has no header row.');
     }
     const unknown = names.filter((n) => !columns.includes(n));
@@ -97,7 +143,7 @@ export function registerDataCommands(ctx: Context): void {
       );
     }
     const confirmed = await vscode.window.showInformationMessage(
-      `Import ${basename(file.fsPath)} into ${object.name}?`,
+      `Import ${posix.basename(file.path)} into ${object.name}?`,
       {
         modal: true,
         detail: `${json ? `${rows.length} rows. ` : ''}Columns: ${names.join(', ')}. Rows are added to the table. If any row fails, nothing is imported.`,
@@ -118,9 +164,9 @@ export function registerDataCommands(ctx: Context): void {
             );
             return result.rowCount ?? 0;
           }
-          const size = (await stat(file.fsPath)).size || 1;
+          const size = (await vscode.workspace.fs.stat(file)).size || 1;
           let read = 0;
-          const source = createReadStream(file.fsPath);
+          const source = await readStream(file);
           source.on('data', (chunk) => {
             read += chunk.length;
             progress.report({ message: `${Math.round((read / size) * 100)}%` });
@@ -154,11 +200,11 @@ export function registerDataCommands(ctx: Context): void {
     });
     if (!uri) return;
     const table = qualified(schema, object.name);
-    const columns = (
-      await loading(`Loading ${object.name}…`, () =>
-        catalog.columns(db, target, schema, object.name),
-      )
-    ).map((c) => c.name);
+    const all = await loading(`Loading ${object.name}…`, () =>
+      catalog.columns(db, target, schema, object.name),
+    );
+    const columns = all.filter((c) => c.identity || !c.generated).map((c) => c.name);
+    const overriding = all.some((c) => c.identity && c.generated) ? ' OVERRIDING SYSTEM VALUE' : '';
     const list = columns.map(q).join(', ');
     const query = {
       csv: `COPY (SELECT * FROM ${table}) TO STDOUT WITH (FORMAT csv, HEADER true)`,
@@ -168,7 +214,7 @@ export function registerDataCommands(ctx: Context): void {
     const transform = {
       csv: undefined,
       json: lines((line, first) => `${first ? '[\n  ' : ',\n  '}${line}`, '\n]\n'),
-      sql: lines((line) => `INSERT INTO ${table} (${list}) VALUES (${line});\n`),
+      sql: lines((line) => `INSERT INTO ${table} (${list})${overriding} VALUES (${line});\n`),
     }[format.value];
 
     const rows = await vscode.window.withProgress(
@@ -176,7 +222,7 @@ export function registerDataCommands(ctx: Context): void {
       () =>
         db.session(target, async (client) => {
           const source = client.query(copyTo(query));
-          const sink = createWriteStream(uri.fsPath);
+          const sink = writeStream(uri);
           await (transform ? pipeline(source, transform, sink) : pipeline(source, sink));
           return source.rowCount;
         }),

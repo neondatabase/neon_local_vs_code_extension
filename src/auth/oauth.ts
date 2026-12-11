@@ -2,7 +2,6 @@ import * as oidc from 'openid-client';
 import { NeonError, SessionExpiredError } from '../errors';
 import { startLoopback } from './loopback';
 
-// neonctl is Neon's public OAuth client; it allows loopback redirects on any port.
 const CLIENT_ID = 'neonctl';
 const SCOPES = [
   'openid',
