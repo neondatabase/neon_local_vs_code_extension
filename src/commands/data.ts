@@ -8,7 +8,7 @@ import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { CsvError, parse } from 'csv-parse/sync';
 import { from as copyFrom, to as copyTo } from 'pg-copy-streams';
-import type { Context } from '../context';
+import { loading, type Context } from '../context';
 import * as catalog from '../db/catalog';
 import { qualified, quoteIdent as q } from '../db/connections';
 import { NeonError } from '../errors';
@@ -67,7 +67,11 @@ export function registerDataCommands(ctx: Context): void {
       })) ?? [];
     if (!file) return;
     const table = qualified(schema, object.name);
-    const columns = (await catalog.columns(db, target, schema, object.name)).map((c) => c.name);
+    const columns = (
+      await loading(`Loading ${object.name}…`, () =>
+        catalog.columns(db, target, schema, object.name),
+      )
+    ).map((c) => c.name);
     const json = extname(file.fsPath).toLowerCase() === '.json';
 
     let names: string[];
@@ -150,7 +154,11 @@ export function registerDataCommands(ctx: Context): void {
     });
     if (!uri) return;
     const table = qualified(schema, object.name);
-    const columns = (await catalog.columns(db, target, schema, object.name)).map((c) => c.name);
+    const columns = (
+      await loading(`Loading ${object.name}…`, () =>
+        catalog.columns(db, target, schema, object.name),
+      )
+    ).map((c) => c.name);
     const list = columns.map(q).join(', ');
     const query = {
       csv: `COPY (SELECT * FROM ${table}) TO STDOUT WITH (FORMAT csv, HEADER true)`,
@@ -191,20 +199,22 @@ export function registerDataCommands(ctx: Context): void {
     if (!orm) return;
     const { target } = node;
     const schema = node.schema;
-    const names =
-      node.kind === 'object'
-        ? [node.object.name]
-        : (await catalog.objects(db, target, schema))
-            .filter((o) => o.kind === 'table')
-            .map((o) => o.name);
-    if (!names.length) throw new NeonError(`${schema} has no tables.`);
-    const tables: Table[] = await Promise.all(
-      names.map(async (name) => ({
-        schema,
-        name,
-        columns: await catalog.columns(db, target, schema, name),
-      })),
-    );
+    const tables: Table[] = await loading(`Loading ${schema}…`, async () => {
+      const names =
+        node.kind === 'object'
+          ? [node.object.name]
+          : (await catalog.objects(db, target, schema))
+              .filter((o) => o.kind === 'table')
+              .map((o) => o.name);
+      if (!names.length) throw new NeonError(`${schema} has no tables.`);
+      return Promise.all(
+        names.map(async (name) => ({
+          schema,
+          name,
+          columns: await catalog.columns(db, target, schema, name),
+        })),
+      );
+    });
     const languages = await vscode.languages.getLanguages();
     const { language } = ORMS[orm.value];
     const doc = await vscode.workspace.openTextDocument({

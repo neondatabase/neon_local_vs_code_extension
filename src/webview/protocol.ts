@@ -86,7 +86,7 @@ export interface TableData {
 export type TableState =
   | { status: 'loading'; activity: string; data?: TableData }
   | { status: 'ready'; data: TableData; notice?: QueryError }
-  | { status: 'failed'; error: QueryError };
+  | { status: 'failed'; error: QueryError; data?: TableData };
 
 export type FormStatus =
   | { status: 'editing' }
@@ -119,7 +119,8 @@ export type ToWebview =
       submitLabel?: string;
       sql: boolean;
     }
-  | { type: 'preview'; sql?: string; error?: string }
+  | { type: 'preview'; status: 'valid'; sql: string; error?: undefined }
+  | { type: 'preview'; status: 'invalid'; error: string; sql?: undefined }
   | ({ type: 'formState' } & FormStatus);
 
 export type Row = Record<string, Value>;
@@ -127,6 +128,7 @@ export type Format = 'csv' | 'json';
 
 export type FromWebview =
   | { type: 'ready' }
+  | { type: 'cancel' }
   | { type: 'export'; set: number; format: Format }
   | { type: 'filter'; filter: string; run?: number; set?: number }
   | { type: 'sort'; sort?: GridSort; run?: number; set?: number }

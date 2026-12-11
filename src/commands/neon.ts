@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import type { Branch, Role } from '@neon/sdk';
 import pg from 'pg';
-import type { Context } from '../context';
+import { loading, type Context } from '../context';
 import * as catalog from '../db/catalog';
 import { quoteIdent, type DatabaseTarget } from '../db/connections';
 import { alterRole } from '../ddl';
@@ -58,11 +58,13 @@ async function offerPassword(
 ) {
   const password =
     role.password ??
-    (await ctx.neon.postgres.roles.password({
-      projectId: node.project.id,
-      branchId: node.branch.id,
-      roleName: role.name,
-    }));
+    (await loading(`Loading the password for ${role.name}…`, () =>
+      ctx.neon.postgres.roles.password({
+        projectId: node.project.id,
+        branchId: node.branch.id,
+        roleName: role.name,
+      }),
+    ));
   const copy = await vscode.window.showInformationMessage(message, 'Copy Password');
   if (copy) {
     await vscode.env.clipboard.writeText(password);
@@ -75,7 +77,9 @@ export function registerNeonCommands(ctx: Context): void {
 
   command('neon.resetFromParent', async (node?: BranchNode) => {
     const { project, branch } = node?.kind === 'branch' ? node : await tree.branch();
-    const branches = await neon.branches.list({ projectId: project.id }).all();
+    const branches = await loading(`Loading ${branch.name}…`, () =>
+      neon.branches.list({ projectId: project.id }).all(),
+    );
     const parent = branches.find((b) => b.id === branch.parent_id);
     const children = branches.filter((b) => b.parent_id === branch.id);
     const detail = [
@@ -121,7 +125,9 @@ export function registerNeonCommands(ctx: Context): void {
     const node = from?.kind === 'branch' ? from : await tree.branch();
     const { project, branch } = node;
     const ids = { projectId: project.id, branchId: branch.id };
-    const existing = await neon.postgres.databases.list(ids);
+    const existing = await loading(`Loading ${branch.name}…`, () =>
+      neon.postgres.databases.list(ids),
+    );
     const name = await vscode.window.showInputBox({
       title: `Create a database on ${branch.name}`,
       placeHolder: 'Database name',
@@ -129,7 +135,7 @@ export function registerNeonCommands(ctx: Context): void {
         nameError(v, (n) => RESERVED_DATABASES.has(n) || existing.some((d) => d.name === n)),
     });
     if (!name) return;
-    const roles = await neon.postgres.roles.list(ids);
+    const roles = await loading(`Loading ${branch.name}…`, () => neon.postgres.roles.list(ids));
     const owner =
       roles.length === 1
         ? roles[0]
@@ -181,10 +187,9 @@ export function registerNeonCommands(ctx: Context): void {
           : await tree.branch();
     const { project, branch } = node;
     const ids = { projectId: project.id, branchId: branch.id };
-    const [roles, databases] = await Promise.all([
-      neon.postgres.roles.list(ids),
-      neon.postgres.databases.list(ids),
-    ]);
+    const [roles, databases] = await loading(`Loading ${branch.name}…`, () =>
+      Promise.all([neon.postgres.roles.list(ids), neon.postgres.databases.list(ids)]),
+    );
     const name = (
       await vscode.window.showInputBox({
         title: `Create a role on ${branch.name}`,
@@ -288,11 +293,13 @@ export function registerNeonCommands(ctx: Context): void {
   });
 
   command('neon.copyRolePassword', async (node: RoleNode) => {
-    const password = await neon.postgres.roles.password({
-      projectId: node.project.id,
-      branchId: node.branch.id,
-      roleName: node.role.name,
-    });
+    const password = await loading(`Loading the password for ${node.role.name}…`, () =>
+      neon.postgres.roles.password({
+        projectId: node.project.id,
+        branchId: node.branch.id,
+        roleName: node.role.name,
+      }),
+    );
     if (!password) throw new NeonError(`${node.role.name} has no password to copy.`);
     await vscode.env.clipboard.writeText(password);
     vscode.window.setStatusBarMessage(`$(check) Copied the password for ${node.role.name}`, 3000);
@@ -336,13 +343,15 @@ export function registerNeonCommands(ctx: Context): void {
       validateInput: (v) => (v !== password ? 'The passwords don’t match.' : undefined),
     });
     if (again !== password) return;
-    const target = await branchTarget(ctx, node);
     // Neon accepts only plaintext passwords; it hashes them itself.
     const alter = `ALTER ROLE ${quoteIdent(role.name)} WITH PASSWORD ${pg.escapeLiteral(password)}`;
-    await ctx.db.query(target, alter).catch((error: unknown) => {
-      if (!(error instanceof pg.DatabaseError && error.code === INSUFFICIENT_PRIVILEGE))
-        throw error;
-      return ctx.db.query({ ...target, role: role.name }, alter);
+    await loading(`Changing the password for ${role.name}…`, async () => {
+      const target = await branchTarget(ctx, node);
+      await ctx.db.query(target, alter).catch((error: unknown) => {
+        if (!(error instanceof pg.DatabaseError && error.code === INSUFFICIENT_PRIVILEGE))
+          throw error;
+        return ctx.db.query({ ...target, role: role.name }, alter);
+      });
     });
     await ctx.db.close(branch.id);
     vscode.window.setStatusBarMessage(`$(check) Changed the password for ${role.name}`, 4000);
@@ -350,13 +359,21 @@ export function registerNeonCommands(ctx: Context): void {
 
   command('neon.editRole', async (node: RoleNode) => {
     const { role } = node;
-    const owner = await branchTarget(ctx, node);
-    const [info, all, admins, managed] = await Promise.all([
-      catalog.roleInfo(ctx.db, owner, role.name),
-      catalog.roles(ctx.db, owner),
-      catalog.roleAdmins(ctx.db, owner, role.name),
-      ctx.neon.postgres.roles.list({ projectId: node.project.id, branchId: node.branch.id }),
-    ]);
+    const [owner, [info, all, admins, managed]] = await loading(
+      `Loading ${role.name}…`,
+      async () => {
+        const target = await branchTarget(ctx, node);
+        return [
+          target,
+          await Promise.all([
+            catalog.roleInfo(ctx.db, target, role.name),
+            catalog.roles(ctx.db, target),
+            catalog.roleAdmins(ctx.db, target, role.name),
+            ctx.neon.postgres.roles.list({ projectId: node.project.id, branchId: node.branch.id }),
+          ]),
+        ] as const;
+      },
+    );
     const admin = admins.find((name) => managed.some((r) => r.name === name));
     const target = admin ? { ...owner, role: admin } : owner;
     if (!info) throw new NeonError(`Role ${role.name} no longer exists.`);

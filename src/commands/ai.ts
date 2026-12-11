@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { Context } from '../context';
+import { loading, type Context } from '../context';
 import { NeonError } from '../errors';
 
 const MCP_URL = 'https://mcp.neon.tech/mcp';
@@ -92,7 +92,7 @@ export function registerAiCommands(ctx: Context, context: vscode.ExtensionContex
   });
 
   command('neon.getStarted', async () => {
-    const orgs = await neon.user.organizations();
+    const orgs = await loading('Loading your Neon organizations…', () => neon.user.organizations());
     const org =
       orgs.length > 1
         ? (
@@ -103,7 +103,9 @@ export function registerAiCommands(ctx: Context, context: vscode.ExtensionContex
           )?.org
         : orgs[0];
     if (!org) return;
-    const projects = await neon.projects.list({ org_id: org.id }).all();
+    const projects = await loading(`Loading ${org.name}…`, () =>
+      neon.projects.list({ org_id: org.id }).all(),
+    );
     const pick = await vscode.window.showQuickPick(
       [
         { label: '$(add) Create a new project', alwaysShow: true, project: undefined },

@@ -36,7 +36,10 @@ export type ObjectNode = {
   object: catalog.SchemaObject;
 };
 export type DetailNode = { kind: 'detail'; parent: ObjectNode; detail: catalog.TableDetail };
-type MessageNode = { kind: 'message'; id: string; label: string; error?: boolean; retry?: Node };
+type MessageNode = { kind: 'message'; id: string; label: string } & (
+  | { tone: 'info' }
+  | { tone: 'error'; retry?: Node }
+);
 export type Node =
   | BranchNode
   | DatabaseNode
@@ -130,7 +133,7 @@ export class BranchTree implements vscode.TreeDataProvider<Node>, vscode.Disposa
       }
       console.error(error);
       const id = `${node ? key(node) : 'root'}/error`;
-      return [{ kind: 'message', id, label: userMessage(error), error: true, retry: node }];
+      return [{ kind: 'message', id, label: userMessage(error), tone: 'error', retry: node }];
     }
   }
 
@@ -198,7 +201,7 @@ export class BranchTree implements vscode.TreeDataProvider<Node>, vscode.Disposa
       case 'group':
         return node.items.length
           ? node.items
-          : [{ kind: 'message', id: `${key(node)}/empty`, label: 'None' }];
+          : [{ kind: 'message', id: `${key(node)}/empty`, label: 'None', tone: 'info' }];
       case 'object': {
         const { target, schema, object } = node;
         const details = await catalog.tableDetails(this.db, target, schema, object.name);
@@ -269,10 +272,8 @@ export class BranchTree implements vscode.TreeDataProvider<Node>, vscode.Disposa
         item.contextValue = detailContext(node);
         break;
       case 'message':
-        item.iconPath = node.error
-          ? new vscode.ThemeIcon('error', new vscode.ThemeColor('errorForeground'))
-          : undefined;
-        if (node.error) {
+        if (node.tone === 'error') {
+          item.iconPath = new vscode.ThemeIcon('error', new vscode.ThemeColor('errorForeground'));
           item.tooltip = 'Click to retry';
           item.command = { title: 'Retry', command: 'neon.refresh', arguments: [node.retry] };
         }

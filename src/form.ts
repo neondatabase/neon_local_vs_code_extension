@@ -63,9 +63,9 @@ export class Forms {
         case 'change':
           if (!spec.sql) return;
           try {
-            return post({ type: 'preview', sql: spec.sql(message.values) });
+            return post({ type: 'preview', status: 'valid', sql: spec.sql(message.values) });
           } catch (error) {
-            return post({ type: 'preview', error: queryError(error).message });
+            return post({ type: 'preview', status: 'invalid', error: queryError(error).message });
           }
         case 'openSql':
           if (!spec.sql || !spec.target) return;

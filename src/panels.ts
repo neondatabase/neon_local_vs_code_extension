@@ -70,9 +70,19 @@ interface ShownSet {
   grid: Grid;
 }
 
-type ShownResults =
-  | { status: 'none'; lastGrids: Grid[] }
-  | { status: 'shown'; run: number; sets: ShownSet[] };
+type Shown =
+  | {
+      status: 'message';
+      message: Extract<ToWebview, { type: 'idle' | 'error' | 'cancelled' }>;
+      lastGrids: Grid[];
+    }
+  | {
+      status: 'running';
+      message: Extract<ToWebview, { type: 'running' }>;
+      lastGrids: Grid[];
+      cancel: () => void;
+    }
+  | { status: 'results'; message: Extract<ToWebview, { type: 'results' }>; sets: ShownSet[] };
 
 const sameColumns = (a: string[], b: string[]) =>
   a.length === b.length && a.every((name, i) => name === b[i]);
@@ -80,8 +90,7 @@ const sameColumns = (a: string[], b: string[]) =>
 export class ResultsView implements vscode.WebviewViewProvider {
   static readonly id = 'neon.results';
   private view?: vscode.WebviewView;
-  private state: ToWebview = { type: 'idle' };
-  private shown: ShownResults = { status: 'none', lastGrids: [] };
+  private shown: Shown = { status: 'message', message: { type: 'idle' }, lastGrids: [] };
   private run = 0;
 
   constructor(private readonly extensionUri: vscode.Uri) {}
@@ -91,7 +100,8 @@ export class ResultsView implements vscode.WebviewViewProvider {
     view.webview.options = webviewOptions(this.extensionUri);
     view.webview.html = html(view.webview, this.extensionUri, 'results');
     view.webview.onDidReceiveMessage((message: FromWebview) => {
-      if (message.type === 'ready') void view.webview.postMessage(this.state);
+      if (message.type === 'ready') void view.webview.postMessage(this.shown.message);
+      if (message.type === 'cancel' && this.shown.status === 'running') this.shown.cancel();
       if (message.type === 'export') void this.export(message.set, message.format);
       if (message.type === 'filter') {
         this.changeView(message.run, message.set, { filter: message.filter });
@@ -103,18 +113,32 @@ export class ResultsView implements vscode.WebviewViewProvider {
     view.onDidDispose(() => (this.view = undefined));
   }
 
-  running(title: string): number {
-    this.forget();
-    this.show({ type: 'running', title });
+  running(title: string, cancel: () => void): number {
+    this.show({
+      status: 'running',
+      message: { type: 'running', title },
+      lastGrids: this.lastGrids(),
+      cancel,
+    });
     return ++this.run;
   }
 
   failed(run: number, title: string, error: unknown, notices: string[] = []): void {
-    if (run === this.run) this.show({ type: 'error', title, error: queryError(error), notices });
+    if (run !== this.run) return;
+    this.show({
+      status: 'message',
+      message: { type: 'error', title, error: queryError(error), notices },
+      lastGrids: this.lastGrids(),
+    });
   }
 
   cancelled(run: number, title: string): void {
-    if (run === this.run) this.show({ type: 'cancelled', title });
+    if (run !== this.run) return;
+    this.show({
+      status: 'message',
+      message: { type: 'cancelled', title },
+      lastGrids: this.lastGrids(),
+    });
   }
 
   succeeded(
@@ -125,7 +149,7 @@ export class ResultsView implements vscode.WebviewViewProvider {
     notices: string[] = [],
   ): void {
     if (run !== this.run) return;
-    const lastGrids = this.shown.status === 'none' ? this.shown.lastGrids : [];
+    const lastGrids = this.lastGrids();
     const shown = results.map((result, i): ShownSet => {
       const columns = result.fields.map((field) => field.name);
       const last = lastGrids[i];
@@ -133,25 +157,27 @@ export class ResultsView implements vscode.WebviewViewProvider {
       const kinds = result.fields.map((field) => kindOf(field.dataTypeID));
       return { result, grid: new Grid(columns, result.rows as Value[][], kinds, view) };
     });
-    this.shown = { status: 'shown', run, sets: shown };
     const sets = shown.map((set) => this.resultSet(set));
-    this.show({ type: 'results', run, title, durationMs, sets, notices });
+    this.show({
+      status: 'results',
+      message: { type: 'results', run, title, durationMs, sets, notices },
+      sets: shown,
+    });
   }
 
   clear(): void {
     this.run++;
-    this.forget();
-    this.show({ type: 'idle' });
+    this.show({ status: 'message', message: { type: 'idle' }, lastGrids: this.lastGrids() });
   }
 
-  private forget(): void {
-    const lastGrids =
-      this.shown.status === 'shown' ? this.shown.sets.map((set) => set.grid) : this.shown.lastGrids;
-    this.shown = { status: 'none', lastGrids };
+  private lastGrids(): Grid[] {
+    return this.shown.status === 'results'
+      ? this.shown.sets.map((set) => set.grid)
+      : this.shown.lastGrids;
   }
 
   private shownSet(index: number | undefined, run = this.run): ShownSet | undefined {
-    if (this.shown.status !== 'shown' || this.shown.run !== run || index === undefined) {
+    if (this.shown.status !== 'results' || this.shown.message.run !== run || index === undefined) {
       return undefined;
     }
     return this.shown.sets[index];
@@ -177,10 +203,11 @@ export class ResultsView implements vscode.WebviewViewProvider {
     change: Partial<GridView>,
   ): void {
     const shown = this.shownSet(index, run);
-    if (!shown || index === undefined || this.state.type !== 'results') return;
+    if (!shown || index === undefined || this.shown.status !== 'results') return;
     shown.grid.view = validView({ ...shown.grid.view, ...change }, shown.grid.columns.length);
     const set = this.resultSet(shown);
-    this.state = { ...this.state, sets: this.state.sets.with(index, set) };
+    const { message } = this.shown;
+    this.shown = { ...this.shown, message: { ...message, sets: message.sets.with(index, set) } };
     void this.view?.webview.postMessage({ type: 'resultSet', run: this.run, index, set });
   }
 
@@ -199,12 +226,13 @@ export class ResultsView implements vscode.WebviewViewProvider {
     if (hidden && this.shownSet(index, run) === shown) this.changeView(run, index, { hidden });
   }
 
-  private show(state: ToWebview): void {
-    this.state = state;
+  private show(shown: Shown): void {
+    this.shown = shown;
+    const { message } = shown;
     if (this.view) {
-      void this.view.webview.postMessage(state);
-      if (state.type !== 'idle') this.view.show(true);
-    } else if (state.type !== 'idle') {
+      void this.view.webview.postMessage(message);
+      if (message.type !== 'idle') this.view.show(true);
+    } else if (message.type !== 'idle') {
       void vscode.commands.executeCommand(`${ResultsView.id}.focus`, { preserveFocus: true });
     }
   }
@@ -212,7 +240,6 @@ export class ResultsView implements vscode.WebviewViewProvider {
   private async export(index: number, format: 'csv' | 'json'): Promise<void> {
     const shown = this.shownSet(index);
     if (!shown) return;
-    const { grid, result } = shown;
     const uri = await vscode.window.showSaveDialog({
       defaultUri: vscode.Uri.joinPath(
         vscode.workspace.workspaceFolders?.[0]?.uri ?? vscode.Uri.file(homedir()),
@@ -221,27 +248,44 @@ export class ResultsView implements vscode.WebviewViewProvider {
       filters: format === 'csv' ? { CSV: ['csv'] } : { JSON: ['json'] },
     });
     if (!uri) return;
-    const columns = grid.visible;
-    const names = columns.map((c) => grid.columns[c]!);
-    const rows = grid.apply().map((r) => columns.map((c) => grid.rows[r]![c] ?? null));
-    const text =
-      format === 'csv'
-        ? [names, ...rows].map((row) => row.map(csvField).join(',')).join('\r\n')
-        : JSON.stringify(
-            rows.map((row) =>
-              Object.fromEntries(
-                names.map((name, i) => [
-                  name,
-                  jsonValue(row[i] ?? null, result.fields[columns[i]!]!.dataTypeID),
-                ]),
-              ),
-            ),
-            null,
-            2,
-          );
-    await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(text));
-    vscode.window.setStatusBarMessage(`$(check) Exported ${rows.length} rows`, 3000);
+    try {
+      const count = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Window, title: `Exporting ${format.toUpperCase()}…` },
+        () => writeExport(uri, format, shown),
+      );
+      vscode.window.setStatusBarMessage(`$(check) Exported ${count} rows`, 3000);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      void vscode.window.showErrorMessage(`Couldn’t export the results. ${reason}`);
+    }
   }
+}
+
+async function writeExport(
+  uri: vscode.Uri,
+  format: 'csv' | 'json',
+  { grid, result }: ShownSet,
+): Promise<number> {
+  const columns = grid.visible;
+  const names = columns.map((c) => grid.columns[c]!);
+  const rows = grid.apply().map((r) => columns.map((c) => grid.rows[r]![c] ?? null));
+  const text =
+    format === 'csv'
+      ? [names, ...rows].map((row) => row.map(csvField).join(',')).join('\r\n')
+      : JSON.stringify(
+          rows.map((row) =>
+            Object.fromEntries(
+              names.map((name, i) => [
+                name,
+                jsonValue(row[i] ?? null, result.fields[columns[i]!]!.dataTypeID),
+              ]),
+            ),
+          ),
+          null,
+          2,
+        );
+  await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(text));
+  return rows.length;
 }
 
 async function pickVisible(
@@ -410,6 +454,7 @@ export class TableDataPanel {
         );
         if (!confirmed) return;
         let notice: QueryError | undefined;
+        this.loads++;
         await this.set({ status: 'loading', activity: 'Deleting row…', data: this.data });
         try {
           await this.edit(...this.delete(message.key));
@@ -424,7 +469,7 @@ export class TableDataPanel {
   }
 
   private get data(): TableData | undefined {
-    return this.state.status === 'failed' ? undefined : this.state.data;
+    return this.state.data;
   }
 
   private get view(): GridView {
@@ -498,7 +543,7 @@ export class TableDataPanel {
         },
       };
     } catch (error) {
-      next = { status: 'failed', error: queryError(error) };
+      next = { status: 'failed', error: queryError(error), data: this.data };
     }
     if (load === this.loads) await this.set(next);
   }

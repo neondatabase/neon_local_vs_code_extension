@@ -9,7 +9,7 @@ import { registerAiCommands } from './commands/ai';
 import { registerDataCommands } from './commands/data';
 import { registerNeonCommands } from './commands/neon';
 import { registerSchemaCommands } from './commands/schema';
-import type { Context } from './context';
+import { loading, type Context } from './context';
 import { Forms } from './form';
 import { ResultsView, TableDataPanel } from './panels';
 import { pickBranch, pickDatabase, pickDatabaseOn, pickProject, SqlEditor } from './sql';
@@ -306,10 +306,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (node.kind === 'database') {
       database = node.database;
     } else {
-      const databases = await neon.postgres.databases.list({
-        projectId: project.id,
-        branchId: branch.id,
-      });
+      const databases = await loading(`Loading ${branch.name}…`, () =>
+        neon.postgres.databases.list({ projectId: project.id, branchId: branch.id }),
+      );
       if (!databases.length) throw new NeonError(`${branch.name} has no databases.`);
       database =
         databases.length === 1
@@ -325,13 +324,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const pooled = vscode.workspace
       .getConfiguration('neon')
       .get<boolean>('connectionString.pooled', true);
-    const uri = await neon.postgres.connectionString({
-      projectId: project.id,
-      branchId: branch.id,
-      databaseName: database.name,
-      roleName: database.owner_name,
-      pooled,
-    });
+    const { name, owner_name } = database;
+    const uri = await loading(`Loading the connection string for ${name}…`, () =>
+      neon.postgres.connectionString({
+        projectId: project.id,
+        branchId: branch.id,
+        databaseName: name,
+        roleName: owner_name,
+        pooled,
+      }),
+    );
     await vscode.env.clipboard.writeText(uri);
     vscode.window.setStatusBarMessage(
       `$(check) Copied connection string for ${database.name}`,
@@ -371,13 +373,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   command('neon.launchPsql', async (node: DatabaseNode) => {
     const target = databaseTarget(node);
     const url = new URL(
-      await neon.postgres.connectionString({
-        projectId: target.projectId,
-        branchId: target.branchId,
-        databaseName: target.database,
-        roleName: target.role,
-        pooled: false,
-      }),
+      await loading(`Loading the connection string for ${target.database}…`, () =>
+        neon.postgres.connectionString({
+          projectId: target.projectId,
+          branchId: target.branchId,
+          databaseName: target.database,
+          roleName: target.role,
+          pooled: false,
+        }),
+      ),
     );
     // Credentials go in the environment, never in typed text or shell history.
     vscode.window

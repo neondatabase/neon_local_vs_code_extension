@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { Context } from '../context';
+import { loading, type Context } from '../context';
 import * as catalog from '../db/catalog';
 import { qualified, quoteIdent as q, type DatabaseTarget } from '../db/connections';
 import * as ddl from '../ddl';
@@ -173,6 +173,9 @@ const policySpec = (v: Values): ddl.PolicySpec => ({
 export function registerSchemaCommands(ctx: Context): void {
   const { command, forms, db, sql } = ctx;
 
+  const columnsOf = (target: DatabaseTarget, schema: string, table: string) =>
+    loading(`Loading ${table}…`, () => catalog.columns(db, target, schema, table));
+
   const run = async (target: DatabaseTarget, title: string, statement: string) => {
     await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title },
@@ -206,7 +209,7 @@ export function registerSchemaCommands(ctx: Context): void {
 
   command('neon.createSchema', async (node: DatabaseNode) => {
     const target = databaseTarget(node);
-    const roles = await catalog.roles(db, target);
+    const roles = await loading(`Loading ${target.database}…`, () => catalog.roles(db, target));
     forms.show({
       title: `New Schema in ${target.database}`,
       target,
@@ -222,10 +225,9 @@ export function registerSchemaCommands(ctx: Context): void {
   });
 
   command('neon.editSchema', async ({ target, schema }: SchemaNode) => {
-    const [roles, owner] = await Promise.all([
-      catalog.roles(db, target),
-      catalog.schemaOwner(db, target, schema),
-    ]);
+    const [roles, owner] = await loading(`Loading ${schema}…`, () =>
+      Promise.all([catalog.roles(db, target), catalog.schemaOwner(db, target, schema)]),
+    );
     forms.show({
       title: `Edit Schema ${schema}`,
       target,
@@ -245,11 +247,13 @@ export function registerSchemaCommands(ctx: Context): void {
   );
 
   command('neon.schemaProperties', async ({ target, schema }: SchemaNode) => {
-    const [owner, objects, grants] = await Promise.all([
-      catalog.schemaOwner(db, target, schema),
-      catalog.objects(db, target, schema),
-      catalog.grants(db, target, 'schema', '', schema),
-    ]);
+    const [owner, objects, grants] = await loading(`Loading ${schema}…`, () =>
+      Promise.all([
+        catalog.schemaOwner(db, target, schema),
+        catalog.objects(db, target, schema),
+        catalog.grants(db, target, 'schema', '', schema),
+      ]),
+    );
     const count = (kind: catalog.ObjectKind) => objects.filter((o) => o.kind === kind).length;
     forms.show({
       title: `Schema ${schema}`,
@@ -317,7 +321,7 @@ export function registerSchemaCommands(ctx: Context): void {
   });
 
   command('neon.editTable', async ({ target, schema, object }: ObjectNode) => {
-    const before = (await catalog.columns(db, target, schema, object.name)).map(fromColumn);
+    const before = (await columnsOf(target, schema, object.name)).map(fromColumn);
     forms.show({
       title: `Edit Table ${object.name}`,
       description:
@@ -386,7 +390,7 @@ export function registerSchemaCommands(ctx: Context): void {
   );
 
   command('neon.editColumn', async ({ parent: { target, schema, object }, detail }: DetailNode) => {
-    const column = (await catalog.columns(db, target, schema, object.name)).find(
+    const column = (await columnsOf(target, schema, object.name)).find(
       (c) => c.name === detail.name,
     );
     if (!column) throw new NeonError(`Column ${detail.name} no longer exists.`);
@@ -414,7 +418,7 @@ export function registerSchemaCommands(ctx: Context): void {
 
   command('neon.createIndex', async (from: ObjectNode | GroupNode) => {
     const { target, schema, object } = tableOf(from);
-    const columns = await catalog.columns(db, target, schema, object.name);
+    const columns = await columnsOf(target, schema, object.name);
     forms.show({
       title: `New Index on ${object.name}`,
       target,
@@ -512,7 +516,11 @@ export function registerSchemaCommands(ctx: Context): void {
   });
 
   command('neon.editView', async ({ target, schema, object }: ObjectNode) => {
-    const definition = (await catalog.viewDefinition(db, target, schema, object.name)).trim();
+    const definition = (
+      await loading(`Loading ${object.name}…`, () =>
+        catalog.viewDefinition(db, target, schema, object.name),
+      )
+    ).trim();
     const name = qualified(schema, object.name);
     await sql.open(
       target,
@@ -609,7 +617,9 @@ export function registerSchemaCommands(ctx: Context): void {
   });
 
   command('neon.editFunction', async ({ target, schema, object }: ObjectNode) => {
-    const definition = await catalog.functionDefinition(db, target, schema, object.name);
+    const definition = await loading(`Loading ${object.name}…`, () =>
+      catalog.functionDefinition(db, target, schema, object.name),
+    );
     if (!definition) throw new NeonError(`${object.name} no longer exists.`);
     await sql.open(target, `${definition.trim()};\n`);
   });
@@ -632,7 +642,9 @@ export function registerSchemaCommands(ctx: Context): void {
   });
 
   const sequence = async ({ target, schema, object }: ObjectNode) => {
-    const info = await catalog.sequenceInfo(db, target, schema, object.name);
+    const info = await loading(`Loading ${object.name}…`, () =>
+      catalog.sequenceInfo(db, target, schema, object.name),
+    );
     if (!info) throw new NeonError(`Sequence ${object.name} no longer exists.`);
     return info;
   };
@@ -674,10 +686,12 @@ export function registerSchemaCommands(ctx: Context): void {
     );
     if (value === undefined) return;
     if (behind(info, value) && !(await reuses(object.name, info, value))) return;
-    await db.query(target, 'SELECT setval($1::regclass, $2)', [
-      qualified(schema, object.name),
-      value.trim(),
-    ]);
+    await loading(`Setting ${object.name}…`, () =>
+      db.query(target, 'SELECT setval($1::regclass, $2)', [
+        qualified(schema, object.name),
+        value.trim(),
+      ]),
+    );
     vscode.window.setStatusBarMessage(
       `$(check) ${object.name} is now ${value.trim()}; the next value follows it`,
       4000,
@@ -690,7 +704,7 @@ export function registerSchemaCommands(ctx: Context): void {
 
   command('neon.createConstraint', async (from: ObjectNode | GroupNode) => {
     const { target, schema, object } = tableOf(from);
-    const columns = await catalog.columns(db, target, schema, object.name);
+    const columns = await columnsOf(target, schema, object.name);
     forms.show({
       title: `New Constraint on ${object.name}`,
       target,
@@ -742,10 +756,9 @@ export function registerSchemaCommands(ctx: Context): void {
   const actions = options(['NO ACTION', 'CASCADE', 'SET NULL', 'SET DEFAULT', 'RESTRICT']);
   command('neon.createForeignKey', async (from: ObjectNode | GroupNode) => {
     const { target, schema, object } = tableOf(from);
-    const [columns, tables] = await Promise.all([
-      catalog.columns(db, target, schema, object.name),
-      catalog.tables(db, target),
-    ]);
+    const [columns, tables] = await loading(`Loading ${object.name}…`, () =>
+      Promise.all([catalog.columns(db, target, schema, object.name), catalog.tables(db, target)]),
+    );
     forms.show({
       title: `New Foreign Key on ${object.name}`,
       target,
@@ -844,7 +857,9 @@ export function registerSchemaCommands(ctx: Context): void {
 
   command('neon.createTrigger', async (from: ObjectNode | GroupNode) => {
     const { target, schema, object } = tableOf(from);
-    const functions = await catalog.triggerFunctions(db, target);
+    const functions = await loading(`Loading ${target.database}…`, () =>
+      catalog.triggerFunctions(db, target),
+    );
     forms.show({
       title: `New Trigger on ${object.name}`,
       description: functions.length
@@ -946,10 +961,9 @@ export function registerSchemaCommands(ctx: Context): void {
 
   command('neon.createPolicy', async (from: ObjectNode | GroupNode) => {
     const { target, schema, object } = tableOf(from);
-    const [roles, rls] = await Promise.all([
-      catalog.roles(db, target),
-      catalog.rlsEnabled(db, target, schema, object.name),
-    ]);
+    const [roles, rls] = await loading(`Loading ${object.name}…`, () =>
+      Promise.all([catalog.roles(db, target), catalog.rlsEnabled(db, target, schema, object.name)]),
+    );
     forms.show({
       title: `New Policy on ${object.name}`,
       target,
@@ -962,10 +976,12 @@ export function registerSchemaCommands(ctx: Context): void {
   });
 
   command('neon.editPolicy', async ({ parent: { target, schema, object }, detail }: DetailNode) => {
-    const [roles, info] = await Promise.all([
-      catalog.roles(db, target),
-      catalog.policyInfo(db, target, schema, object.name, detail.name),
-    ]);
+    const [roles, info] = await loading(`Loading ${detail.name}…`, () =>
+      Promise.all([
+        catalog.roles(db, target),
+        catalog.policyInfo(db, target, schema, object.name, detail.name),
+      ]),
+    );
     if (!info) throw new NeonError(`Policy ${detail.name} no longer exists.`);
     forms.show({
       title: `Edit Policy ${detail.name}`,
@@ -1003,10 +1019,9 @@ export function registerSchemaCommands(ctx: Context): void {
           : [node.target, node.object.kind, node.schema, node.object.name];
     const aclKind =
       kind === 'database' || kind === 'schema' || kind === 'function' ? kind : 'relation';
-    const [roles, current] = await Promise.all([
-      catalog.roles(db, target),
-      catalog.grants(db, target, aclKind, schema, name),
-    ]);
+    const [roles, current] = await loading(`Loading ${name}…`, () =>
+      Promise.all([catalog.roles(db, target), catalog.grants(db, target, aclKind, schema, name)]),
+    );
     const on = ddl.grantTarget(kind, schema, name);
     forms.show({
       title: `Privileges on ${name}`,

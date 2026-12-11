@@ -10,6 +10,7 @@ import {
   type Connections,
   type DatabaseTarget,
 } from './db/connections';
+import { loading } from './context';
 import { NeonError } from './errors';
 import type { ResultsView } from './panels';
 
@@ -83,10 +84,9 @@ export async function pickDatabaseOn(
   project: Pick<ProjectListItem, 'id'>,
   branch: Pick<Branch, 'id' | 'name'>,
 ): Promise<DatabaseTarget | undefined> {
-  const databases = await neon.postgres.databases.list({
-    projectId: project.id,
-    branchId: branch.id,
-  });
+  const databases = await loading(`Loading ${branch.name}…`, () =>
+    neon.postgres.databases.list({ projectId: project.id, branchId: branch.id }),
+  );
   if (!databases.length) throw new NeonError(`${branch.name} has no databases.`);
   const database =
     databases.length === 1
@@ -113,7 +113,9 @@ export async function pickDatabase(
 ): Promise<DatabaseTarget | undefined> {
   const project = await pickProject(neon, [], current?.projectId);
   if (!project) return;
-  const branches = await neon.branches.list({ projectId: project.id }).all();
+  const branches = await loading(`Loading ${project.name}…`, () =>
+    neon.branches.list({ projectId: project.id }).all(),
+  );
   const branch =
     branches.length === 1
       ? branches[0]
@@ -220,9 +222,9 @@ export class SqlEditor implements vscode.Disposable {
 
     this.diagnostics.delete(doc.uri);
     const title = targetLabel(target);
-    const run = this.results.running(title);
+    const stop = new vscode.CancellationTokenSource();
+    const run = this.results.running(title, () => stop.cancel());
     const started = performance.now();
-    let cancelled = false;
     let leftOpen = false;
     const notices: string[] = [];
     const notice = (message: { severity?: string; message?: string }) =>
@@ -234,10 +236,11 @@ export class SqlEditor implements vscode.Disposable {
           title: `Running on ${title}…`,
           cancellable: true,
         },
-        (_, cancellation) =>
-          this.db.session(target, async (client) => {
-            const cancel = cancellation.onCancellationRequested(() => {
-              cancelled = true;
+        (_, cancellation) => {
+          cancellation.onCancellationRequested(() => stop.cancel());
+          return this.db.session(target, async (client) => {
+            if (stop.token.isCancellationRequested) throw new vscode.CancellationError();
+            const cancel = stop.token.onCancellationRequested(() => {
               void this.db.cancel(client).catch(() => undefined);
             });
             client.on('notice', notice);
@@ -249,7 +252,8 @@ export class SqlEditor implements vscode.Disposable {
               client.off('notice', notice);
               cancel.dispose();
             }
-          }),
+          });
+        },
       );
       this.results.succeeded(run, title, performance.now() - started, results, notices);
       if (leftOpen) {
@@ -262,7 +266,7 @@ export class SqlEditor implements vscode.Disposable {
         this.schemaChanged.fire(target);
       }
     } catch (error) {
-      if (cancelled) return this.results.cancelled(run, title);
+      if (stop.token.isCancellationRequested) return this.results.cancelled(run, title);
       this.results.failed(run, title, error, notices);
       if (error instanceof pg.DatabaseError && error.position) {
         const at = doc.positionAt(doc.offsetAt(range.start) + Number(error.position) - 1);
@@ -271,6 +275,8 @@ export class SqlEditor implements vscode.Disposable {
           new vscode.Diagnostic(word, error.message, vscode.DiagnosticSeverity.Error),
         ]);
       }
+    } finally {
+      stop.dispose();
     }
   }
 

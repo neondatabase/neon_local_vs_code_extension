@@ -1,4 +1,4 @@
-import type * as vscode from 'vscode';
+import * as vscode from 'vscode';
 import type { Neon } from './api';
 import type { Connections, DatabaseTarget } from './db/connections';
 import type { Forms } from './form';
@@ -17,3 +17,6 @@ export interface Context {
   command<A extends unknown[]>(id: string, run: (...args: A) => unknown): void;
   changed(target?: DatabaseTarget): void;
 }
+
+export const loading = <T>(title: string, task: () => Thenable<T>): Thenable<T> =>
+  vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title }, task);

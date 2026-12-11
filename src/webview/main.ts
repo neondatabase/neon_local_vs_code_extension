@@ -16,8 +16,8 @@ import { form as showForm, formMessage } from './form';
 import { columnsButton, count, filterBox, plural, table as table_ } from './grid';
 import type {
   Format,
+  FormStatus,
   GridView,
-  QueryError,
   ResultSet,
   Row,
   TableColumn,
@@ -130,14 +130,25 @@ function resultSet(set: ResultSet, run: number, index: number) {
 }
 
 const note = (text: string) => h('p', { class: 'muted row' }, text);
+
+function cancelButton() {
+  const stop: HTMLElement = button('debug-stop', 'Cancel', () => {
+    (stop as HTMLButtonElement).disabled = true;
+    send({ type: 'cancel' });
+  });
+  return stop;
+}
+
+const running = (title: string) => [
+  h('vscode-progress-ring'),
+  `Running on ${title}…`,
+  cancelButton(),
+];
 const noticeLines = (notices: string[]) => notices.map((text) => h('p', { class: 'muted' }, text));
 
 function results(message: ResultsMessage) {
   if (message.type === 'running' && resultsScreen.status === 'sets') {
-    resultsScreen.summary.replaceChildren(
-      h('vscode-progress-ring'),
-      `Running on ${message.title}…`,
-    );
+    resultsScreen.summary.replaceChildren(...running(message.title));
     resultsScreen.content.classList.add('stale');
     return;
   }
@@ -146,7 +157,7 @@ function results(message: ResultsMessage) {
     case 'idle':
       return render(note('Run SQL (Ctrl/Cmd+Enter) to see results here.'));
     case 'running':
-      return render(spinner(`Running on ${message.title}…`));
+      return render(h('p', { class: 'muted row' }, ...running(message.title)));
     case 'cancelled':
       return render(note(`Cancelled the query on ${message.title}.`));
     case 'error':
@@ -202,47 +213,60 @@ interface TableScreen {
   showingRows: string;
 }
 
+interface EditView {
+  save: HTMLButtonElement;
+  cancel: HTMLButtonElement;
+  status: HTMLElement;
+}
+
 type Mode =
   | { kind: 'starting' }
-  | { kind: 'browse'; screen: TableScreen; selected?: number }
-  | { kind: 'edit'; row?: Value[]; changed: Row; saving: boolean; error?: QueryError };
+  | { kind: 'browse'; table: TableMessage; screen: TableScreen; selected?: number }
+  | {
+      kind: 'edit';
+      table: TableMessage;
+      row?: Value[];
+      changed: Row;
+      save: FormStatus;
+      view: EditView;
+    };
 
-let table: TableMessage | undefined;
 let mode: Mode = { kind: 'starting' };
-let editView: { save: HTMLElement; cancel: HTMLElement; status: HTMLElement } | undefined;
 
 const NUMERIC_TYPE = /^(smallint|integer|bigint|numeric|real|double precision)\b/;
 
 const keyOf = (row: Value[], columns: TableColumn[]): Row =>
   Object.fromEntries(columns.flatMap((c, i) => (c.pk ? [[c.name, row[i] ?? null]] : [])));
 
-const dataOf = (message: TableMessage): TableData | undefined =>
-  message.status === 'failed' ? undefined : message.data;
-
-function browse(message: TableMessage) {
-  mode = { kind: 'browse', screen: tableScreen(message.view) };
+function browse(table: TableMessage) {
+  mode = { kind: 'browse', table, screen: tableScreen(table.view) };
   showTable();
 }
 
 function tableMessage(message: Extract<ToWebview, { type: 'table' | 'saved' | 'saveFailed' }>) {
   switch (message.type) {
     case 'table':
-      table = message;
       switch (mode.kind) {
         case 'starting':
           return browse(message);
         case 'browse':
-          if (message.status === 'ready') mode = { kind: 'browse', screen: mode.screen };
+          mode = {
+            ...mode,
+            table: message,
+            selected: message.status === 'ready' ? undefined : mode.selected,
+          };
           return showTable();
         case 'edit':
+          mode = { ...mode, table: message };
           return;
       }
       return;
     case 'saved':
-      return table && browse(table);
+      if (mode.kind !== 'starting') browse(mode.table);
+      return;
     case 'saveFailed':
       if (mode.kind !== 'edit') return;
-      mode = { ...mode, saving: false, error: message.error };
+      mode = { ...mode, save: { status: 'failed', error: message.error } };
       return updateEdit();
   }
 }
@@ -283,17 +307,16 @@ function tableScreen(view: GridView): TableScreen {
 }
 
 function showTable() {
-  if (!table || mode.kind !== 'browse') return;
-  const state = table;
-  const data = dataOf(state);
+  if (mode.kind !== 'browse') return;
+  const { table: state, selected, screen: parts } = mode;
+  const { data, view } = state;
   const busy = state.status === 'loading';
-  const { view } = state;
-  const { selected, screen: parts } = mode;
+  const current = state.status === 'ready';
   const editable = !!data && !data.readOnly;
 
   const pick = (index: number, open: boolean) => {
-    if (busy || !data) return;
-    mode = { kind: 'browse', screen: parts, selected: index };
+    if (mode.kind !== 'browse' || mode.table.status !== 'ready' || !data) return;
+    mode = { ...mode, selected: index };
     if (open) return edit(data.rows[index]);
     for (const [i, tr] of parts.scroller.querySelectorAll('tbody tr').entries()) {
       tr.classList.toggle('selected', i === index);
@@ -311,7 +334,7 @@ function showTable() {
             const index = chosen();
             if (index !== undefined) edit(data.rows[index]);
           },
-          busy || selected === undefined,
+          !current || selected === undefined,
         ),
         button(
           'trash',
@@ -322,7 +345,7 @@ function showTable() {
               send({ type: 'delete', key: keyOf(data.rows[index]!, data.columns) });
             }
           },
-          busy || selected === undefined,
+          !current || selected === undefined,
         ),
       ]
     : [];
@@ -330,7 +353,7 @@ function showTable() {
   parts.title.textContent = state.title;
   parts.actions.replaceChildren(
     ...[
-      editable && button('add', 'Add Row', () => edit(), busy),
+      editable && button('add', 'Add Row', () => edit(), !current),
       ...rowActions,
       data && columnsButton(view, () => send({ type: 'columns' }), busy),
       button('refresh', 'Refresh', () => send({ type: 'refresh' }), busy),
@@ -340,7 +363,7 @@ function showTable() {
   parts.notices.replaceChildren(
     ...[
       state.status === 'failed' && errorBox(state.error),
-      !data && state.status === 'loading' && spinner(state.activity),
+      !data && busy && spinner(state.activity),
       data?.readOnly && h('p', { class: 'muted' }, data.readOnly),
       state.status === 'ready' && state.notice && errorBox(state.notice),
     ].filter((n): n is HTMLElement => !!n),
@@ -348,11 +371,12 @@ function showTable() {
 
   parts.scroller.hidden = !data;
   parts.scroller.classList.toggle('stale', busy);
+  parts.scroller.classList.toggle('outdated', state.status === 'failed');
   if (data) {
     const { scrollLeft, scrollTop } = parts.scroller;
     const rows = rowsKey(data, view);
-    const newRows = !busy && rows !== parts.showingRows;
-    if (!busy) parts.showingRows = rows;
+    const newRows = current && rows !== parts.showingRows;
+    if (current) parts.showingRows = rows;
     parts.scroller.replaceChildren(
       table_({
         columns: data.columns.map((c) => c.name),
@@ -367,7 +391,7 @@ function showTable() {
             ? 'No more rows.'
             : 'No rows.',
         onSort: (sort) => send({ type: 'sort', sort }),
-        onRow: data.readOnly ? undefined : pick,
+        onRow: data.readOnly || state.status === 'failed' ? undefined : pick,
         selected,
       }),
     );
@@ -417,22 +441,18 @@ function showTable() {
 }
 
 function edit(row?: Value[]) {
-  const data = table && dataOf(table);
-  if (!table || !data) return;
+  if (mode.kind !== 'browse') return;
+  const { table } = mode;
+  const { data } = table;
+  if (!data) return;
   const { columns } = data;
-  const current: Extract<Mode, { kind: 'edit' }> = {
-    kind: 'edit',
-    row,
-    changed: {},
-    saving: false,
-  };
-  mode = current;
+  const changed: Row = {};
   const fields = columns.map((column, i) => {
     const original = row ? (row[i] ?? null) : undefined;
     const required = !column.nullable && !column.hasDefault && !column.generated;
     const change = (value: Value) => {
-      if (row ? value === original : value === '') delete current.changed[column.name];
-      else current.changed[column.name] = value;
+      if (row ? value === original : value === '') delete changed[column.name];
+      else changed[column.name] = value;
     };
     const input = h('vscode-textfield', {
       value: original ?? '',
@@ -473,38 +493,42 @@ function edit(row?: Value[]) {
     );
   });
   const save = () => {
-    if (current.saving) return;
-    mode = Object.assign(current, { saving: true, error: undefined });
+    if (mode.kind !== 'edit' || mode.save.status === 'submitting') return;
+    mode = { ...mode, save: { status: 'submitting' } };
     updateEdit();
-    if (!row) return send({ type: 'insert', values: current.changed });
-    send({ type: 'update', key: keyOf(row, columns), values: current.changed });
+    if (!row) return send({ type: 'insert', values: changed });
+    send({ type: 'update', key: keyOf(row, columns), values: changed });
   };
-  const cancel = () => table && browse(table);
-  editView = {
-    save: h('vscode-button', { onclick: save }, row ? 'Save' : 'Insert'),
-    cancel: h('vscode-button', { secondary: true, onclick: cancel }, 'Cancel'),
+  const cancel = () => {
+    if (mode.kind === 'edit') browse(mode.table);
+  };
+  const view: EditView = {
+    save: h('vscode-button', { onclick: save }, row ? 'Save' : 'Insert') as HTMLButtonElement,
+    cancel: h('vscode-button', { secondary: true, onclick: cancel }, 'Cancel') as HTMLButtonElement,
     status: h('div', { class: 'status' }),
   };
+  mode = { kind: 'edit', table, row, changed, save: { status: 'editing' }, view };
   render(
     h('h2', {}, row ? 'Edit Row' : 'Add Row'),
     h('p', { class: 'muted' }, table.title),
     h('div', { class: 'form' }, ...fields),
-    h('div', { class: 'row' }, editView.save, editView.cancel),
-    editView.status,
+    h('div', { class: 'row' }, view.save, view.cancel),
+    view.status,
   );
   updateEdit();
 }
 
 function updateEdit() {
-  if (mode.kind !== 'edit' || !editView) return;
-  const unchanged = !!mode.row && !Object.keys(mode.changed).length;
-  (editView.save as HTMLButtonElement).disabled = mode.saving || unchanged;
-  (editView.cancel as HTMLButtonElement).disabled = mode.saving;
-  editView.status.replaceChildren(
-    mode.saving ? spinner(mode.row ? 'Saving…' : 'Inserting…') : '',
-    mode.error ? errorBox(mode.error) : '',
+  if (mode.kind !== 'edit') return;
+  const { view, save, row, changed } = mode;
+  const saving = save.status === 'submitting';
+  view.save.disabled = saving || (!!row && !Object.keys(changed).length);
+  view.cancel.disabled = saving;
+  view.status.replaceChildren(
+    saving ? spinner(row ? 'Saving…' : 'Inserting…') : '',
+    save.status === 'failed' ? errorBox(save.error) : '',
   );
-  if (mode.error) editView.status.scrollIntoView({ block: 'nearest' });
+  if (save.status === 'failed') view.status.scrollIntoView({ block: 'nearest' });
 }
 
 window.addEventListener('message', ({ data }: MessageEvent<ToWebview>) => {

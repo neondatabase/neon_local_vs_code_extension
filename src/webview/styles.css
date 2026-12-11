@@ -212,6 +212,9 @@ pre.sql {
   font-size: var(--vscode-editor-font-size);
   white-space: pre-wrap;
 }
+pre.sql.updating {
+  opacity: 0.6;
+}
 pre.sql.invalid {
   color: var(--vscode-descriptionForeground);
   font-style: italic;
@@ -267,4 +270,7 @@ th.sortable:hover .codicon.sort.off {
 td.empty {
   padding: 12px 8px;
   font-style: italic;
+}
+.outdated {
+  opacity: 0.6;
 }
