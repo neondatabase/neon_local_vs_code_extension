@@ -42,7 +42,10 @@ async function configuration(signal?: AbortSignal): Promise<oidc.Configuration> 
       [oidc.customFetch]: (input, init) =>
         fetch(input, {
           ...init,
-          signal: signal && init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
+          signal:
+            signal && init?.signal
+              ? AbortSignal.any([signal, init.signal])
+              : (signal ?? init?.signal),
         }),
     },
   );
