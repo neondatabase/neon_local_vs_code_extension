@@ -73,6 +73,7 @@ export class WorkspaceBranch implements vscode.Disposable {
   readonly onDidChange = this.changed.event;
   private found: BranchRef[] = [];
   private detecting = Promise.resolve();
+  private queued?: Promise<void>;
   private pending = 0;
   private readonly disposables: vscode.Disposable[];
 
@@ -139,9 +140,11 @@ export class WorkspaceBranch implements vscode.Disposable {
 
   detect(): Promise<void> {
     if (!this.account()) return this.detecting;
+    if (this.queued) return this.queued;
     this.pending++;
     this.changed.fire();
-    this.detecting = this.detecting.then(async () => {
+    const scan = this.detecting.then(async () => {
+      this.queued = undefined;
       try {
         await this.detectNow();
       } finally {
@@ -149,7 +152,9 @@ export class WorkspaceBranch implements vscode.Disposable {
         this.changed.fire();
       }
     });
-    return this.detecting;
+    this.queued = scan;
+    this.detecting = scan;
+    return scan;
   }
 
   private async detectNow(): Promise<void> {

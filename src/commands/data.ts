@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { open, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { posix } from 'node:path';
 import { Readable, Writable } from 'node:stream';
@@ -38,8 +38,20 @@ async function readStream(uri: vscode.Uri): Promise<Readable> {
   return isLocal(uri) ? createReadStream(uri.fsPath) : Readable.from([await readAll(uri)]);
 }
 
-function writeStream(uri: vscode.Uri): Writable {
-  if (isLocal(uri)) return createWriteStream(uri.fsPath);
+async function writeWhole<T>(uri: vscode.Uri, write: (sink: Writable) => Promise<T>): Promise<T> {
+  if (!isLocal(uri)) return write(bufferedSink(uri));
+  const partial = `${uri.fsPath}.${crypto.randomUUID()}.part`;
+  try {
+    const result = await write(createWriteStream(partial));
+    await rename(partial, uri.fsPath);
+    return result;
+  } catch (error) {
+    await rm(partial, { force: true });
+    throw error;
+  }
+}
+
+function bufferedSink(uri: vscode.Uri): Writable {
   const chunks: Buffer[] = [];
   return new Writable({
     write(chunk: Buffer, _encoding, callback) {
@@ -220,12 +232,13 @@ export function registerDataCommands(ctx: Context): void {
     const rows = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: `Exporting ${object.name}…` },
       () =>
-        db.session(target, async (client) => {
-          const source = client.query(copyTo(query));
-          const sink = writeStream(uri);
-          await (transform ? pipeline(source, transform, sink) : pipeline(source, sink));
-          return source.rowCount;
-        }),
+        db.session(target, (client) =>
+          writeWhole(uri, async (sink) => {
+            const source = client.query(copyTo(query));
+            await (transform ? pipeline(source, transform, sink) : pipeline(source, sink));
+            return source.rowCount;
+          }),
+        ),
     );
     if (format.value === 'json' && rows === 0) {
       await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode('[]\n'));

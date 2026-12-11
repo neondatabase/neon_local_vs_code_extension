@@ -170,6 +170,26 @@ liveSuite('Workspace branch and tree', () => {
     await showsBranch(name);
   });
 
+  liveTest('shares one .env scan between requests that arrive together', async () => {
+    const { host } = await setup();
+    await writeWorkspaceFile('.env', `DATABASE_URL=postgresql://app@${host}/neondb`);
+    await run('neon.refresh');
+    const fetching = globalThis.fetch;
+    let scans = 0;
+    globalThis.fetch = async (input, init) => {
+      if (new URL(new Request(input, init).url).pathname.endsWith('/organizations')) scans++;
+      return fetching(input, init);
+    };
+    try {
+      await Promise.all(Array.from({ length: 6 }, () => run('neon.refresh')));
+    } finally {
+      globalThis.fetch = fetching;
+    }
+    assert.ok(scans >= 1 && scans <= 3, `${scans} scans for 6 requests`);
+    await vscode.workspace.fs.delete(workspaceFile('.env'));
+    await run('neon.refresh');
+  });
+
   liveTest('creates a branch, then deletes it and falls back to the default branch', async () => {
     const { project } = await setup();
     ui.input(undefined);

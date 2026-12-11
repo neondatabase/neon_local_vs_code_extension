@@ -94,6 +94,7 @@ liveSuite('Import, export and models', () => {
       'gen.json',
       'in.csv',
       'in.json',
+      'boom.csv',
     ]) {
       await vscode.workspace.fs.delete(workspaceFile(name)).then(undefined, () => undefined);
     }
@@ -194,6 +195,21 @@ liveSuite('Import, export and models', () => {
     ui.saveFile(workspaceFile('missing/folder/imp.csv'));
     await run('neon.exportData', await node('dat_s', 'Tables', 'imp'));
     ui.error(/./);
+
+    await sql(
+      'CREATE VIEW dat_s.boom AS SELECT 1 / (x - 5000) AS y FROM generate_series(1, 9000) x',
+    );
+    await writeWorkspaceFile('boom.csv', 'kept\n');
+    ui.pick('CSV');
+    ui.saveFile(workspaceFile('boom.csv'));
+    await run('neon.exportData', await node('dat_s', 'Views', 'boom'));
+    ui.error(/division by zero/);
+    assert.equal(await read('boom.csv'), 'kept\n');
+    const folder = await vscode.workspace.fs.readDirectory(workspaceFile(''));
+    assert.deepEqual(
+      folder.filter(([name]) => name.endsWith('.part')),
+      [],
+    );
   });
 
   liveTest('generates models for every ORM', async () => {

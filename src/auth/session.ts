@@ -172,6 +172,21 @@ export class SessionManager implements vscode.Disposable {
     });
   }
 
+  sync(): Promise<void> {
+    return this.exclusive(async () => {
+      const raw = await this.secrets.get(SESSION_KEY);
+      if (raw) {
+        this.adopt(raw);
+        return;
+      }
+      if (!this.session) return;
+      this.generation++;
+      this.session = undefined;
+      this.stored = undefined;
+      this.changed.fire({ expired: false });
+    });
+  }
+
   private expire(failed: StoredSession): Promise<StoredSession | undefined> {
     return this.exclusive(async () => {
       const raw = await this.secrets.get(SESSION_KEY);

@@ -100,6 +100,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     vscode.window.registerWebviewViewProvider(ResultsView.id, results),
     sql.onDidChangeSchema(() => tree.refresh()),
+    vscode.window.onDidChangeWindowState(({ focused }) => {
+      if (focused) void sessions.sync();
+    }),
     sessions.onDidChange(({ expired }) => {
       showBranch();
       if (sessions.profile) void workspace.detect();
