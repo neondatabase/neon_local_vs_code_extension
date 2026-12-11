@@ -80,13 +80,45 @@ async function violation(request: Request): Promise<string | undefined> {
   return `${request.method} ${path}`;
 }
 
-export class FakeWebview {
-  html = '';
-  options: vscode.WebviewOptions = {};
-  readonly messages: ToWebview[] = [];
-  private readonly listeners: ((message: FromWebview) => unknown)[] = [];
+export type WebviewClient = 'scripted' | 'loaded';
 
-  constructor(private readonly real?: vscode.Webview) {}
+export class FakeWebview {
+  readonly messages: ToWebview[] = [];
+  readonly received: FromWebview[] = [];
+  private readonly listeners: ((message: FromWebview) => unknown)[] = [];
+  private shownHtml = '';
+  private shownOptions: vscode.WebviewOptions = {};
+
+  constructor(
+    private readonly real?: vscode.Webview,
+    private readonly client: WebviewClient = 'scripted',
+  ) {
+    if (client === 'loaded') {
+      assert.ok(real, 'A loaded client needs a real webview');
+      real.onDidReceiveMessage((message: FromWebview) => {
+        this.received.push(message);
+        void this.send(message);
+      });
+    }
+  }
+
+  get html() {
+    return this.shownHtml;
+  }
+
+  set html(value: string) {
+    this.shownHtml = value;
+    if (this.client === 'loaded') this.real!.html = value;
+  }
+
+  get options() {
+    return this.shownOptions;
+  }
+
+  set options(value: vscode.WebviewOptions) {
+    this.shownOptions = value;
+    if (this.client === 'loaded') this.real!.options = value;
+  }
 
   get cspSource() {
     return this.real?.cspSource ?? 'vscode-webview:';
@@ -103,7 +135,7 @@ export class FakeWebview {
 
   async postMessage(message: ToWebview) {
     this.messages.push(message);
-    return true;
+    return this.client === 'loaded' ? this.real!.postMessage(message) : true;
   }
 
   async send(message: FromWebview) {
@@ -145,6 +177,7 @@ class Ui {
   browser: (url: string) => boolean | Promise<boolean> = () => true;
   failing = new Set<string>();
   appName?: string;
+  webviewClient: WebviewClient = 'scripted';
 
   input(value: string | undefined, invalid: Record<string, string> = {}) {
     this.queues.input.push(async (options?: vscode.InputBoxOptions) => {
@@ -257,6 +290,7 @@ class Ui {
     this.browser = () => true;
     this.failing.clear();
     this.appName = undefined;
+    this.webviewClient = 'scripted';
   }
 }
 
@@ -264,6 +298,7 @@ export const ui = new Ui();
 const captured: {
   tree?: vscode.TreeDataProvider<Node>;
   results?: vscode.WebviewViewProvider;
+  resultsView?: vscode.WebviewView;
   status: { item: vscode.StatusBarItem; visible: boolean }[];
 } = { status: [] };
 
@@ -338,7 +373,11 @@ function install() {
   w.registerWebviewViewProvider = (id: string, provider: vscode.WebviewViewProvider) => {
     if (id !== 'neon.results') return registerWebviewViewProvider(id, provider);
     captured.results = provider;
-    return registerWebviewViewProvider(id, { resolveWebviewView() {} });
+    return registerWebviewViewProvider(id, {
+      resolveWebviewView(view) {
+        captured.resultsView = view;
+      },
+    });
   };
   const createStatusBarItem = window.createStatusBarItem;
   w.createStatusBarItem = (...args: any[]) => {
@@ -356,7 +395,7 @@ function install() {
     const record: Panel = {
       viewType,
       title,
-      webview: new FakeWebview(panel.webview),
+      webview: new FakeWebview(panel.webview, ui.webviewClient),
       disposed: false,
     };
     panel.onDidDispose(() => (record.disposed = true));
@@ -415,9 +454,14 @@ export async function find(...path: string[]): Promise<Node> {
 }
 export const statusTexts = () => captured.status.filter((s) => s.visible).map((s) => s.item.text);
 
-export function resultsView() {
+export async function loadedResultsView() {
+  await run('neon.results.focus');
+  const real = await waitFor(() => captured.resultsView, 'the Query Results view to open');
+  return resultsView(new FakeWebview(real.webview, 'loaded'));
+}
+
+export function resultsView(webview = new FakeWebview()) {
   assert.ok(captured.results, 'The results view was not captured before activation');
-  const webview = new FakeWebview();
   const disposed = new vscode.EventEmitter<void>();
   const view = {
     webview,
