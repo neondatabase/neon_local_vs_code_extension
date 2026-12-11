@@ -12,6 +12,7 @@ import {
 } from './db/connections';
 import { NeonError } from './errors';
 import { emptyView, Grid, kindOf, likePattern, validView } from './grid';
+import type { Statement } from './sql';
 import type {
   FromWebview,
   GridView,
@@ -67,6 +68,7 @@ export function queryError(error: unknown): QueryError {
 
 interface ShownSet {
   result: pg.QueryResult;
+  kept: Statement['kept'];
   grid: Grid;
 }
 
@@ -145,17 +147,17 @@ export class ResultsView implements vscode.WebviewViewProvider {
     run: number,
     title: string,
     durationMs: number,
-    results: pg.QueryResult[],
+    results: Statement[],
     notices: string[] = [],
   ): void {
     if (run !== this.run) return;
     const lastGrids = this.lastGrids();
-    const shown = results.map((result, i): ShownSet => {
+    const shown = results.map(({ result, kept }, i): ShownSet => {
       const columns = result.fields.map((field) => field.name);
       const last = lastGrids[i];
       const view = last && sameColumns(last.columns, columns) ? last.view : emptyView();
       const kinds = result.fields.map((field) => kindOf(field.dataTypeID));
-      return { result, grid: new Grid(columns, result.rows as Value[][], kinds, view) };
+      return { result, kept, grid: new Grid(columns, result.rows, kinds, view) };
     });
     const sets = shown.map((set) => this.resultSet(set));
     this.show({
@@ -183,11 +185,12 @@ export class ResultsView implements vscode.WebviewViewProvider {
     return this.shown.sets[index];
   }
 
-  private resultSet({ result, grid }: ShownSet): ResultSet {
+  private resultSet({ result, kept, grid }: ShownSet): ResultSet {
     const shown = grid.apply();
     return {
       command: result.command ?? '',
       rowCount: result.rowCount,
+      kept,
       columns: grid.columns,
       numeric: result.fields.map((field) => /decimal|float/.test(kindOf(field.dataTypeID))),
       rows: shown.slice(0, MAX_ROWS).map((row) => grid.rows[row]!),

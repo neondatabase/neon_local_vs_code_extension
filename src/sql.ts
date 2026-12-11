@@ -13,6 +13,7 @@ import {
 import { loading } from './context';
 import { NeonError } from './errors';
 import type { ResultsView } from './panels';
+import type { Value } from './webview/protocol';
 
 const TARGETS_KEY = 'neon.sqlTargets';
 const SCHEMA_CHANGES = new Set(['CREATE', 'ALTER', 'DROP', 'COMMENT', 'GRANT', 'REVOKE']);
@@ -21,6 +22,34 @@ const KEYWORDS =
   GROUP BY ORDER HAVING LIMIT OFFSET DISTINCT INSERT INTO VALUES UPDATE SET DELETE RETURNING WITH
   CASE WHEN THEN ELSE END LIKE ILIKE BETWEEN EXISTS UNION ALL CREATE ALTER DROP TABLE VIEW INDEX
   SCHEMA EXPLAIN ANALYZE BEGIN COMMIT ROLLBACK TRUNCATE`.split(/\s+/);
+
+const KEEP_ROWS = 10_000;
+const KEEP_CHARS = 50_000_000;
+
+export interface Statement {
+  result: pg.QueryResult<Value[]>;
+  kept: 'all' | 'first';
+}
+
+function runAll(client: pg.PoolClient, text: string): Promise<Statement[]> {
+  const query = new pg.Query<Value[]>({ text, rowMode: 'array', types: rawText } as pg.QueryConfig);
+  const partial = new Set<unknown>();
+  let chars = 0;
+  return new Promise((resolve, reject) => {
+    query.on('row', (row, result) => {
+      if (!result) return;
+      chars += row.reduce((sum, value) => sum + (value?.length ?? 0), 0);
+      if (result.rows.length >= KEEP_ROWS || chars > KEEP_CHARS) return partial.add(result);
+      result.rows.push(row);
+    });
+    query.on('error', reject);
+    query.on('end', (ended) => {
+      const results = (Array.isArray(ended) ? ended : [ended]) as pg.QueryResult<Value[]>[];
+      resolve(results.map((result) => ({ result, kept: partial.has(result) ? 'first' : 'all' })));
+    });
+    client.query(query);
+  });
+}
 
 const targetKey = (t: DatabaseTarget) => `${t.branchId}/${t.database}`;
 const ident = (name: string) => (/^[a-z_][a-z0-9_$]*$/.test(name) ? name : quoteIdent(name));
@@ -245,9 +274,9 @@ export class SqlEditor implements vscode.Disposable {
             });
             client.on('notice', notice);
             try {
-              const result = await client.query({ text, rowMode: 'array', types: rawText });
+              const statements = await runAll(client, text);
               leftOpen = client.getTransactionStatus() !== 'I';
-              return Array.isArray(result) ? (result as pg.QueryResult[]) : [result];
+              return statements;
             } finally {
               client.off('notice', notice);
               cancel.dispose();
@@ -261,7 +290,7 @@ export class SqlEditor implements vscode.Disposable {
           'The query left a transaction open, so it was rolled back. End it with COMMIT to keep its changes.',
         );
       }
-      if (results.some((result) => SCHEMA_CHANGES.has(result.command))) {
+      if (results.some(({ result }) => SCHEMA_CHANGES.has(result.command))) {
         this.catalogs.delete(targetKey(target));
         this.schemaChanged.fire(target);
       }

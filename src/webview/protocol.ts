@@ -14,6 +14,7 @@ export interface GridView {
 export interface ResultSet {
   command: string;
   rowCount: number | null;
+  kept: 'all' | 'first';
   columns: string[];
   numeric: boolean[];
   rows: Value[][];

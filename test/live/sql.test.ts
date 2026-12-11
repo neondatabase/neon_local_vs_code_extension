@@ -123,6 +123,20 @@ liveSuite('SQL editor and results', () => {
     assert.equal(results.webview.messages.length, before);
   });
 
+  liveTest('keeps only the first rows of a large result, across statements', async () => {
+    await query('SELECT generate_series(1, 25000) AS n;\nSELECT 1 AS after;');
+    const [big, after] = sets();
+    assert.equal(big?.kept, 'first');
+    assert.equal(big?.rowCount, 25000);
+    assert.equal(big?.total, 10000);
+    assert.equal(big?.rows.length, 1000);
+    assert.equal(after?.kept, 'all');
+    assert.deepEqual(after?.rows, [['1']]);
+    await query('SELECT generate_series(1, 3) AS n');
+    assert.equal(sets()[0]?.kept, 'all');
+    assert.equal(sets()[0]?.total, 3);
+  });
+
   liveTest('shows notices, rolls back open transactions and sees new tables', async () => {
     await query(`DO $$ BEGIN RAISE NOTICE 'hello'; END $$;`);
     assert.deepEqual(lastResults().notices, ['NOTICE: hello']);

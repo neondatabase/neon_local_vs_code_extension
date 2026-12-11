@@ -57,12 +57,21 @@ type ResultsScreen =
 
 let resultsScreen: ResultsScreen = { status: 'message' };
 
+function keptRows({ kept, total, rowCount }: ResultSet) {
+  if (kept === 'all') return plural(total, 'row');
+  return `first ${count(total)}${rowCount === null ? '' : ` of ${count(rowCount)}`} rows`;
+}
+
 function setStatus(set: ResultSet) {
-  const { total, matched, rows, view } = set;
+  const { kept, matched, rows, view } = set;
+  const shown = keptRows(set);
   const text = view.filter
-    ? `${count(matched)} of ${plural(total, 'row')} match`
-    : plural(total, 'row');
-  return matched > rows.length ? `${text} · showing the first ${count(rows.length)}` : text;
+    ? `${count(matched)} of ${kept === 'all' ? '' : 'the '}${shown} match`
+    : `${shown[0]!.toUpperCase()}${shown.slice(1)}`;
+  const parts = [text];
+  if (matched > rows.length) parts.push(`showing the first ${count(rows.length)}`);
+  if (kept === 'first') parts.push('add a LIMIT or WHERE to see other rows');
+  return parts.join(' · ');
 }
 
 function updateSet(panel: SetPanel, set: ResultSet, run: number, index: number) {
