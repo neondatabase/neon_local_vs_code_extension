@@ -33,7 +33,7 @@ export async function startLoopback(
     reply.setHeader('Content-Type', 'text/plain; charset=utf-8');
     reply.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
     reply.setHeader('X-Content-Type-Options', 'nosniff');
-    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    const url = new URL(request.url ?? '/', redirectUri);
     if (request.method !== 'GET' || url.pathname !== '/callback') {
       reply.writeHead(404).end('Not found.');
       return;
@@ -68,6 +68,7 @@ export async function startLoopback(
       listening();
     });
   });
+  const redirectUri = `http://127.0.0.1:${(server.address() as AddressInfo).port}/callback`;
   server.on('error', () => finish(new NeonError('Could not receive the Neon sign-in callback.')));
   const timer = setTimeout(
     () => finish(new NeonError('Neon sign-in timed out. Please try again.')),
@@ -76,7 +77,7 @@ export async function startLoopback(
   signal.addEventListener('abort', cancel, { once: true });
 
   return {
-    redirectUri: `http://127.0.0.1:${(server.address() as AddressInfo).port}/callback`,
+    redirectUri,
     response,
     close: () => {
       cancel();
