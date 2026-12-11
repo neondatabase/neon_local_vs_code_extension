@@ -16,6 +16,9 @@ body {
 .row {
   min-height: 16px;
 }
+.row.summary {
+  min-height: 22px;
+}
 .row vscode-progress-ring {
   width: 16px;
   height: 16px;

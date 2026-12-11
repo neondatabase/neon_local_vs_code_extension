@@ -132,10 +132,18 @@ function resultSet(set: ResultSet, run: number, index: number) {
 const note = (text: string) => h('p', { class: 'muted row' }, text);
 
 function cancelButton() {
-  const stop: HTMLElement = button('debug-stop', 'Cancel', () => {
-    (stop as HTMLButtonElement).disabled = true;
-    send({ type: 'cancel' });
-  });
+  const stop: HTMLElement = h(
+    'vscode-toolbar-button',
+    {
+      icon: 'debug-stop',
+      label: 'Cancel',
+      onclick: () => {
+        stop.replaceWith(h('span', {}, 'Cancelling…'));
+        send({ type: 'cancel' });
+      },
+    },
+    'Cancel',
+  );
   return stop;
 }
 
@@ -157,7 +165,7 @@ function results(message: ResultsMessage) {
     case 'idle':
       return render(note('Run SQL (Ctrl/Cmd+Enter) to see results here.'));
     case 'running':
-      return render(h('p', { class: 'muted row' }, ...running(message.title)));
+      return render(h('p', { class: 'muted row summary' }, ...running(message.title)));
     case 'cancelled':
       return render(note(`Cancelled the query on ${message.title}.`));
     case 'error':
@@ -165,7 +173,9 @@ function results(message: ResultsMessage) {
     case 'results': {
       const { sets, run } = message;
       const built = sets.map((set, i) => resultSet(set, run, i));
-      const summary = note(
+      const summary = h(
+        'p',
+        { class: 'muted row summary' },
         `${message.title} · ${plural(sets.length, 'statement')} · ${Math.round(message.durationMs)} ms`,
       );
       const content =
