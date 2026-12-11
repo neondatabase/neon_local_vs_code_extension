@@ -49,6 +49,7 @@ function input(screen: FormScreen, field: ScalarField, scope: Record_): HTMLElem
       return h(
         'vscode-single-select',
         {
+          label: field.label,
           onchange: (e: Event) => {
             scope[field.name] = (e.target as HTMLSelectElement).value;
             changed(screen);
@@ -62,7 +63,7 @@ function input(screen: FormScreen, field: ScalarField, scope: Record_): HTMLElem
       const selected = new Set(Array.isArray(value) ? value : []);
       return h(
         'div',
-        { class: 'choices' },
+        { class: 'choices', role: 'group', ariaLabel: field.label },
         ...field.options.map((o) =>
           h('vscode-checkbox', {
             label: o.label,
@@ -80,6 +81,7 @@ function input(screen: FormScreen, field: ScalarField, scope: Record_): HTMLElem
     default: {
       const common = {
         value: typeof value === 'string' ? value : '',
+        label: field.label,
         placeholder: field.placeholder ?? '',
         title: field.placeholder ?? '',
         oninput: (e: Event) => {

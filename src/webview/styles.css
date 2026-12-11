@@ -107,6 +107,10 @@ table.clickable tbody tr {
 table.clickable tbody tr:hover {
   background: var(--vscode-list-hoverBackground);
 }
+table.clickable tbody tr:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
 tbody tr.selected,
 table.clickable tbody tr.selected:hover {
   background: var(--vscode-list-activeSelectionBackground);

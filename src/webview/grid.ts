@@ -10,6 +10,27 @@ function nextSort(view: GridView, column: number): GridSort | undefined {
   return view.sort.desc ? undefined : { column, desc: true };
 }
 
+function rowKey(e: KeyboardEvent, index: number, onRow: (row: number, open: boolean) => void) {
+  const row = e.currentTarget as HTMLTableRowElement;
+  switch (e.key) {
+    case 'Enter':
+      e.preventDefault();
+      return onRow(index, true);
+    case ' ':
+      e.preventDefault();
+      return onRow(index, false);
+    case 'ArrowDown':
+    case 'ArrowUp': {
+      const down = e.key === 'ArrowDown';
+      const next = down ? row.nextElementSibling : row.previousElementSibling;
+      if (!(next instanceof HTMLElement)) return;
+      e.preventDefault();
+      next.focus();
+      return onRow(down ? index + 1 : index - 1, false);
+    }
+  }
+}
+
 export interface GridProps {
   columns: string[];
   numeric?: boolean[];
@@ -66,8 +87,10 @@ export function table({ columns, numeric, rows, view, empty, onSort, onRow, sele
           'tr',
           onRow && {
             class: index === selected ? 'selected' : '',
+            tabIndex: 0,
             onclick: () => onRow(index, false),
             ondblclick: () => onRow(index, true),
+            onkeydown: (e: KeyboardEvent) => rowKey(e, index, onRow),
           },
           ...visible.map((c) => {
             const value = row[c] ?? null;

@@ -435,6 +435,7 @@ function showTable() {
             'vscode-single-select',
             {
               disabled: busy,
+              label: 'Rows per page',
               position: 'above',
               onchange: (e: Event) => go(0, Number((e.target as HTMLInputElement).value)),
             },
@@ -475,6 +476,7 @@ function edit(row?: Value[]) {
     };
     const input = h('vscode-textfield', {
       value: original ?? '',
+      label: column.name,
       disabled: column.generated,
       placeholder: original === null ? 'NULL' : !row && column.hasDefault ? 'DEFAULT' : '',
       oninput: (e: Event) => {
