@@ -256,7 +256,8 @@ export class ResultsView implements vscode.WebviewViewProvider {
         { location: vscode.ProgressLocation.Window, title: `Exporting ${format.toUpperCase()}…` },
         () => writeExport(uri, format, shown),
       );
-      vscode.window.setStatusBarMessage(`$(check) Exported ${count} rows`, 3000);
+      const which = shown.kept === 'first' ? ' (only the first rows were kept)' : '';
+      vscode.window.setStatusBarMessage(`$(check) Exported ${count} rows${which}`, 3000);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       void vscode.window.showErrorMessage(`Couldn’t export the results. ${reason}`);

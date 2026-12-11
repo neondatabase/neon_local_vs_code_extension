@@ -38,8 +38,10 @@ function runAll(client: pg.PoolClient, text: string): Promise<Statement[]> {
   return new Promise((resolve, reject) => {
     query.on('row', (row, result) => {
       if (!result) return;
-      chars += row.reduce((sum, value) => sum + (value?.length ?? 0), 0);
-      if (result.rows.length >= KEEP_ROWS || chars > KEEP_CHARS) return partial.add(result);
+      if (partial.has(result)) return;
+      const size = row.reduce((sum, value) => sum + (value?.length ?? 0), 0);
+      if (result.rows.length >= KEEP_ROWS || chars + size > KEEP_CHARS) return partial.add(result);
+      chars += size;
       result.rows.push(row);
     });
     query.on('error', reject);
