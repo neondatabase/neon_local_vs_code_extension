@@ -350,11 +350,15 @@ export function registerNeonCommands(ctx: Context): void {
 
   command('neon.editRole', async (node: RoleNode) => {
     const { role } = node;
-    const target = await branchTarget(ctx, node);
-    const [info, all] = await Promise.all([
-      catalog.roleInfo(ctx.db, target, role.name),
-      catalog.roles(ctx.db, target),
+    const owner = await branchTarget(ctx, node);
+    const [info, all, admins, managed] = await Promise.all([
+      catalog.roleInfo(ctx.db, owner, role.name),
+      catalog.roles(ctx.db, owner),
+      catalog.roleAdmins(ctx.db, owner, role.name),
+      ctx.neon.postgres.roles.list({ projectId: node.project.id, branchId: node.branch.id }),
     ]);
+    const admin = admins.find((name) => managed.some((r) => r.name === name));
+    const target = admin ? { ...owner, role: admin } : owner;
     if (!info) throw new NeonError(`Role ${role.name} no longer exists.`);
     const groups = ['neon_superuser', ...all.filter((r) => r !== role.name)];
     ctx.forms.show({

@@ -184,6 +184,23 @@ export function roleInfo(db: Connections, target: DatabaseTarget, role: string) 
   );
 }
 
+export async function roleAdmins(
+  db: Connections,
+  target: DatabaseTarget,
+  role: string,
+): Promise<string[]> {
+  const rows = await db.query<{ name: string }>(
+    target,
+    `SELECT a.rolname AS name FROM pg_auth_members m
+     JOIN pg_roles a ON a.oid = m.member
+     JOIN pg_roles r ON r.oid = m.roleid
+     WHERE r.rolname = $1 AND m.admin_option AND a.rolcreaterole
+     ORDER BY 1`,
+    [role],
+  );
+  return rows.map((r) => r.name);
+}
+
 export const schemaOwner = async (db: Connections, target: DatabaseTarget, schema: string) =>
   (
     await first(

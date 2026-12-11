@@ -25,6 +25,8 @@ const hasRole = (name: string) => exists('SELECT FROM pg_roles WHERE rolname = $
 const appears = (check: () => Promise<boolean>, what: string) =>
   waitFor(check, `${what} to appear`);
 
+const ADMIN_PASSWORD = 'correct-horse-battery-1';
+
 liveSuite('Databases and roles', () => {
   suiteTeardown(async () => {
     const { project, branch } = await setup();
@@ -35,7 +37,7 @@ liveSuite('Databases and roles', () => {
     for (const name of ['e2e_reader', 'e2e_admin', 'e2e_boss']) {
       await admin.postgres.roles.delete({ ...ids, roleName: name }).catch(() => undefined);
     }
-    await sql('DROP ROLE IF EXISTS e2e_sql');
+    await sql('DROP ROLE IF EXISTS e2e_sql').catch(() => undefined);
     await closeEditors();
   });
 
@@ -136,7 +138,7 @@ liveSuite('Databases and roles', () => {
 
     ui.input(undefined);
     await run('neon.changeRolePassword', adminRole);
-    const password = 'correct-horse-battery-1';
+    const password = ADMIN_PASSWORD;
     ui.input(password, { short: 'Use at least 12 characters.' });
     ui.input(undefined);
     await run('neon.changeRolePassword', adminRole);
@@ -197,28 +199,37 @@ liveSuite('Databases and roles', () => {
     assert.match(failed.status === 'failed' ? (failed.error.detail ?? '') : '', /ADMIN option/);
     await closeEditors();
 
-    const { project, branch } = await setup();
+    const { project, branch, host, database } = await setup();
     const [first] = await admin.postgres.databases.list({
       projectId: project.id,
       branchId: branch.id,
     });
-    await sql('CREATE ROLE e2e_sql LOGIN');
-    if (first!.owner_name !== (await setup()).role) {
-      await sql(`GRANT e2e_sql TO "${first!.owner_name}" WITH ADMIN OPTION`);
-    }
-    const owned = await find('Roles', 'e2e_admin');
-    await run('neon.editRole', { ...owned, role: { ...owned.role, name: 'e2e_sql' } });
-    const editor = ui.panel('neon.form').webview;
-    await editor.send({ type: 'ready' });
-    await editor.send({
-      type: 'submit',
-      values: { ...editor.last('form').values, connectionLimit: '5' },
+    const asAdmin = first?.owner_name !== 'e2e_admin';
+    const creator = new pg.Client({
+      connectionString: `postgresql://e2e_admin:${ADMIN_PASSWORD}@${host}/${database}?sslmode=require`,
     });
-    assert.deepEqual(editor.messages.at(-1), { type: 'formState', status: 'submitting' });
-    assert.ok(ui.panels.at(-1)!.disposed);
-    assert.ok(ui.status.includes('$(check) Updated role e2e_sql'));
-    const [role] = await sql(`SELECT rolconnlimit FROM pg_roles WHERE rolname = 'e2e_sql'`);
-    assert.equal(role?.rolconnlimit, 5);
+    const asCreator = (text: string) => (asAdmin ? creator.query(text) : sql(text));
+    creator.on('error', () => undefined);
+    if (asAdmin) await creator.connect();
+    try {
+      await asCreator('CREATE ROLE e2e_sql LOGIN');
+      const owned = await find('Roles', 'e2e_admin');
+      await run('neon.editRole', { ...owned, role: { ...owned.role, name: 'e2e_sql' } });
+      const editor = ui.panel('neon.form').webview;
+      await editor.send({ type: 'ready' });
+      await editor.send({
+        type: 'submit',
+        values: { ...editor.last('form').values, connectionLimit: '5' },
+      });
+      assert.deepEqual(editor.messages.at(-1), { type: 'formState', status: 'submitting' });
+      assert.ok(ui.panels.at(-1)!.disposed);
+      assert.ok(ui.status.includes('$(check) Updated role e2e_sql'));
+      const [role] = await sql(`SELECT rolconnlimit FROM pg_roles WHERE rolname = 'e2e_sql'`);
+      assert.equal(role?.rolconnlimit, 5);
+      await asCreator('DROP ROLE e2e_sql');
+    } finally {
+      if (asAdmin) await creator.end();
+    }
   });
 
   liveTest('reports roles and branches that no longer exist', async () => {
