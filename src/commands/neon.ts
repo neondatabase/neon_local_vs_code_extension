@@ -105,14 +105,11 @@ export function registerNeonCommands(ctx: Context): void {
       if (!preserveUnderName) return;
     }
     await progress(`Resetting ${branch.name}…`, () =>
-      neon.branches.resetFromParent(
-        {
-          projectId: project.id,
-          branchId: branch.id,
-          preserveUnderName: preserveUnderName?.trim(),
-        },
-        { waitForReadiness: true },
-      ),
+      neon.branches.resetFromParent({
+        projectId: project.id,
+        branchId: branch.id,
+        preserveUnderName: preserveUnderName?.trim(),
+      }),
     );
     await ctx.db.close(branch.id);
     ctx.changed();
@@ -166,10 +163,11 @@ export function registerNeonCommands(ctx: Context): void {
     if (!confirmed) return;
     await ctx.db.close(branch.id, database.name);
     await progress(`Deleting ${database.name}…`, () =>
-      neon.postgres.databases.delete(
-        { projectId: project.id, branchId: branch.id, databaseName: database.name },
-        { waitForReadiness: true },
-      ),
+      neon.postgres.databases.delete({
+        projectId: project.id,
+        branchId: branch.id,
+        databaseName: database.name,
+      }),
     );
     tree.refresh();
   });
@@ -280,10 +278,11 @@ export function registerNeonCommands(ctx: Context): void {
     );
     if (!confirmed) return;
     await progress(`Deleting ${role.name}…`, () =>
-      neon.postgres.roles.delete(
-        { projectId: project.id, branchId: branch.id, roleName: role.name },
-        { waitForReadiness: true },
-      ),
+      neon.postgres.roles.delete({
+        projectId: project.id,
+        branchId: branch.id,
+        roleName: role.name,
+      }),
     );
     tree.refresh();
   });
@@ -312,10 +311,11 @@ export function registerNeonCommands(ctx: Context): void {
     );
     if (!confirmed) return;
     const updated = await progress(`Resetting the password for ${role.name}…`, () =>
-      neon.postgres.roles.resetPassword(
-        { projectId: project.id, branchId: branch.id, roleName: role.name },
-        { waitForReadiness: true },
-      ),
+      neon.postgres.roles.resetPassword({
+        projectId: project.id,
+        branchId: branch.id,
+        roleName: role.name,
+      }),
     );
     await ctx.db.close(branch.id);
     await offerPassword(ctx, node, updated, `Reset the password for ${role.name}.`);

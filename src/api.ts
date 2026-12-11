@@ -8,7 +8,7 @@ export interface Profile {
   email: string;
 }
 
-const options = { throwOnError: true, requestTimeoutMs: 30_000 } as const;
+const options = { throwOnError: true, waitForReadiness: true, requestTimeoutMs: 30_000 } as const;
 
 export async function getProfile(accessToken: string): Promise<Profile> {
   const user = await createNeonClient({ ...options, apiKey: accessToken }).user.me();

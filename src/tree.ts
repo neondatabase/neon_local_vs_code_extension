@@ -103,15 +103,16 @@ export class BranchTree implements vscode.TreeDataProvider<Node>, vscode.Disposa
     const ref = this.workspace.current;
     if (!ref) throw new NeonError('Select a Neon branch for this workspace first.');
     if (this.root?.branch.id === ref.branchId) return this.root;
+    const ids = { projectId: ref.projectId, branchId: ref.branchId };
     const [branch, endpoints] = await Promise.all([
-      this.neon.branches.get({ projectId: ref.projectId, branchId: ref.branchId }),
-      this.neon.postgres.endpoints.list({ projectId: ref.projectId }),
+      this.neon.branches.get(ids),
+      this.neon.postgres.endpoints.listByBranch(ids),
     ]);
     this.root = {
       kind: 'branch',
       project: { id: ref.projectId, name: ref.projectName },
       branch,
-      compute: endpoints.find((e) => e.branch_id === branch.id && e.type === 'read_write'),
+      compute: endpoints.find((e) => e.type === 'read_write'),
     };
     return this.root;
   }

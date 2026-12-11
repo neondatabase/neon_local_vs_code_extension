@@ -282,9 +282,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       () => neon.branches.delete({ projectId: project.id, branchId: branch.id }),
     );
     void db.close(branch.id);
-    const fallback = (await neon.branches.list({ projectId: project.id }).all()).find(
-      (b) => b.default,
+    const { data: fallback, error } = await neon.branches.getDefault(
+      { projectId: project.id },
+      { throwOnError: false },
     );
+    if (error && error.kind !== 'client') throw error;
     if (fallback) {
       await workspace.select({
         projectId: project.id,
