@@ -1,0 +1,38 @@
+name: Publish
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      pre-release:
+        description: Publish as a pre-release
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: Production
+    env:
+      PRE_RELEASE: ${{ (github.event_name == 'release' || inputs.pre-release) && '--pre-release' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run check
+      - run: npx vsce package $PRE_RELEASE --out neon.vsix
+      - run: npx vsce publish --packagePath neon.vsix $PRE_RELEASE --skip-duplicate
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_TOKEN }}
+      - run: npx --yes ovsx publish neon.vsix $PRE_RELEASE --skip-duplicate
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}

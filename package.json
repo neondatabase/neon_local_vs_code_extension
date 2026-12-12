@@ -1,901 +1,1368 @@
 {
   "name": "neon-local-connect",
   "displayName": "Neon - Serverless Postgres",
-  "description": "Local development environment for Neon Databases with branch management",
-  "version": "2.0.6",
-  "publisher": "databricks",
+  "version": "3.0.0",
+  "description": "Browse Neon Postgres projects, branches, and databases, and run SQL against them from VS Code.",
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "branching",
+    "database",
+    "neon",
+    "postgres",
+    "postgresql",
+    "serverless"
+  ],
+  "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
     "url": "https://github.com/neondatabase/neon_local_vs_code_extension"
   },
-  "engines": {
-    "vscode": "^1.85.0"
-  },
-  "categories": [
-    "Programming Languages",
-    "Testing",
-    "Other"
-  ],
-  "activationEvents": [
-    "onStartupFinished",
-    "onUri",
-    "onCommand:neon-local-connect.configure",
-    "onCommand:neon-local-connect.stopProxy",
-    "onCommand:neon-local-connect.clearAuth",
-    "onView:neonLocalConnect",
-    "onView:neonLocalActions"
-  ],
+  "publisher": "databricks",
   "main": "./dist/extension.js",
-  "icon": "resources/Neon_logo.png",
+  "scripts": {
+    "build": "vite build --mode development",
+    "watch": "vite build --mode development --watch",
+    "package": "vite build",
+    "vscode:prepublish": "npm run package",
+    "typecheck": "tsc && tsc -p src/webview && tsc -p test --noEmit",
+    "pretest": "npm run build && tsc -p test",
+    "test": "vscode-test",
+    "lint": "oxlint",
+    "format": "oxfmt",
+    "check": "npm run typecheck && oxlint && oxfmt --check && vite build",
+    "vsix": "vsce package"
+  },
+  "devDependencies": {
+    "@neon/sdk": "^7.23.1",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "@types/pg-copy-streams": "^1.2.5",
+    "@types/vscode": "1.101.0",
+    "@types/vscode-webview": "^1.57.5",
+    "@vscode-elements/elements": "^2.5.1",
+    "@vscode/codicons": "^0.0.45",
+    "@vscode/test-cli": "^0.0.16",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
+    "csv-parse": "^7.0.3",
+    "openid-client": "^6.9.1",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
+    "pg": "^8.23.1",
+    "pg-copy-streams": "^7.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  },
+  "overrides": {
+    "minimatch": "^11.0.10"
+  },
   "contributes": {
     "commands": [
       {
-        "command": "neon-local-connect.configure",
-        "title": "Neon: Import API Key"
+        "command": "neon.switchBranch",
+        "title": "Switch Branch…",
+        "category": "Neon",
+        "icon": "$(arrow-swap)"
       },
       {
-        "command": "neon-local-connect.signIn",
-        "title": "Neon: Sign In"
+        "command": "neon.signIn",
+        "title": "Sign In",
+        "category": "Neon",
+        "icon": "$(sign-in)"
       },
       {
-        "command": "neon-local-connect.clearAuth",
-        "title": "Neon: Sign Out"
+        "command": "neon.signOut",
+        "title": "Sign Out",
+        "category": "Neon",
+        "icon": "$(sign-out)"
       },
       {
-        "command": "neon-local-connect.stopProxy",
-        "title": "Neon: Disconnect"
-      },
-      {
-        "command": "neon-local-connect.connect",
-        "title": "Neon: Connect"
-      },
-      {
-        "command": "neon-local-connect.configureMcpServer",
-        "title": "Neon: Configure MCP Server"
-      },
-      {
-        "command": "neon-local-connect.viewDatabases",
-        "title": "Neon: View Databases"
-      },
-      {
-        "command": "neon-local-connect.getStarted",
-        "title": "Neon: Get Started"
-      },
-      {
-        "command": "neon-local-connect.createBranch",
-        "title": "Neon: Create Branch"
-      },
-      {
-        "command": "neon-local-connect.queryTable",
-        "title": "Neon: Query Table"
-      },
-      {
-        "command": "neon-local-connect.viewTableData",
-        "title": "Neon: View Table Data"
-      },
-      {
-        "command": "neon-local-connect.launchPsql",
-        "title": "Neon: Launch PSQL"
-      },
-      {
-        "command": "neon-local-connect.configureOAuthPort",
-        "title": "Neon: Configure OAuth Port"
-      },
-      {
-        "command": "neonLocal.connect.refresh",
+        "command": "neon.refresh",
         "title": "Refresh",
+        "category": "Neon",
         "icon": "$(refresh)"
       },
       {
-        "command": "neonLocal.schema.refresh",
-        "title": "Refresh",
-        "icon": "$(refresh)"
+        "command": "neon.createBranch",
+        "title": "Create Branch…",
+        "category": "Neon",
+        "icon": "$(git-branch-create)"
       },
       {
-        "command": "neonLocal.mcpServer.refresh",
-        "title": "Refresh MCP Server Status",
-        "icon": "$(refresh)"
+        "command": "neon.deleteBranch",
+        "title": "Delete Branch…",
+        "category": "Neon"
       },
       {
-        "command": "neonLocal.mcpServer.enable",
-        "title": "Enable MCP Server",
-        "icon": "$(check)"
+        "command": "neon.copyConnectionString",
+        "title": "Copy Connection String",
+        "category": "Neon",
+        "icon": "$(plug)"
       },
       {
-        "command": "neonLocal.mcpServer.disable",
-        "title": "Disable MCP Server",
-        "icon": "$(circle-slash)"
+        "command": "neon.openInConsole",
+        "title": "Open in Neon Console",
+        "category": "Neon",
+        "icon": "$(link-external)"
       },
       {
-        "command": "neonLocal.schema.openSqlQuery",
-        "title": "Open SQL Editor"
+        "command": "neon.newQuery",
+        "title": "New SQL Query",
+        "category": "Neon",
+        "icon": "$(new-file)"
       },
       {
-        "command": "neonLocal.schema.queryTable",
+        "command": "neon.runQuery",
+        "title": "Run SQL",
+        "category": "Neon",
+        "icon": "$(play)"
+      },
+      {
+        "command": "neon.selectDatabase",
+        "title": "Select Database for SQL File…",
+        "category": "Neon",
+        "icon": "$(database)"
+      },
+      {
+        "command": "neon.queryTable",
         "title": "Query Table",
+        "category": "Neon",
         "icon": "$(play)"
       },
       {
-        "command": "neonLocal.schema.openSqlEditorForDatabase",
-        "title": "Open SQL Editor",
-        "icon": "$(play)"
-      },
-      {
-        "command": "neonLocal.schema.openSqlEditorForSchema",
-        "title": "Open SQL Editor",
-        "icon": "$(play)"
-      },
-      {
-        "command": "neonLocal.schema.showContextMenu",
-        "title": "More Actions",
-        "icon": "$(ellipsis)"
-      },
-      {
-        "command": "neonLocal.schema.viewTableData",
-        "title": "View Table Data",
+        "command": "neon.viewTableData",
+        "title": "View Data",
+        "category": "Neon",
         "icon": "$(table)"
       },
       {
-        "command": "neonLocal.schema.resetFromParent",
-        "title": "Reset from Parent Branch",
-        "icon": "$(debug-restart)"
-      },
-      {
-        "command": "neonLocal.schema.launchPsql",
-        "title": "Launch PSQL",
+        "command": "neon.launchPsql",
+        "title": "Open psql",
+        "category": "Neon",
         "icon": "$(terminal)"
       },
       {
-        "command": "neonLocal.schema.truncateTable",
-        "title": "Truncate Table",
-        "icon": "$(clear-all)"
+        "command": "neon.signInWithApiKey",
+        "title": "Sign In with API Key…",
+        "category": "Neon"
       },
       {
-        "command": "neonLocal.schema.dropTable",
-        "title": "Drop Table",
-        "icon": "$(trash)"
+        "command": "neon.getStarted",
+        "title": "Get Started with Neon",
+        "category": "Neon",
+        "icon": "$(rocket)"
       },
       {
-        "command": "neonLocal.schema.createTable",
-        "title": "Create Table",
+        "command": "neon.configureMcpServer",
+        "title": "Configure MCP Server",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.enableMcpServer",
+        "title": "Enable MCP Server",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.disableMcpServer",
+        "title": "Disable MCP Server",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.resetFromParent",
+        "title": "Reset from Parent…",
+        "category": "Neon",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "neon.createDatabase",
+        "title": "Create Database…",
+        "category": "Neon",
         "icon": "$(add)"
       },
       {
-        "command": "neonLocal.schema.editTable",
-        "title": "Edit Table Schema",
+        "command": "neon.deleteDatabase",
+        "title": "Delete Database…",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.createRole",
+        "title": "Create Role…",
+        "category": "Neon",
+        "icon": "$(add)"
+      },
+      {
+        "command": "neon.editRole",
+        "title": "Edit Role…",
+        "category": "Neon",
         "icon": "$(edit)"
       },
       {
-        "command": "neonLocal.schema.createSchema",
-        "title": "Create Schema",
-        "icon": "$(add)"
+        "command": "neon.deleteRole",
+        "title": "Delete Role…",
+        "category": "Neon"
       },
       {
-        "command": "neonLocal.schema.editSchema",
-        "title": "Edit Schema",
-        "icon": "$(edit)"
-      },
-      {
-        "command": "neonLocal.schema.dropSchema",
-        "title": "Drop Schema",
-        "icon": "$(trash)"
-      },
-      {
-        "command": "neonLocal.schema.showSchemaProperties",
-        "title": "Schema Properties",
-        "icon": "$(info)"
-      },
-      {
-        "command": "neonLocal.schema.createIndex",
-        "title": "Create Index",
-        "icon": "$(add)"
-      },
-      {
-        "command": "neonLocal.schema.manageIndexes",
-        "title": "Manage Indexes",
-        "icon": "$(list-flat)"
-      },
-      {
-        "command": "neonLocal.schema.dropIndex",
-        "title": "Drop Index",
-        "icon": "$(trash)"
-      },
-      {
-        "command": "neonLocal.schema.reindexIndex",
-        "title": "Rebuild Index",
-        "icon": "$(sync)"
-      },
-      {
-        "command": "neonLocal.schema.createView",
-        "title": "Create View",
-        "icon": "$(add)"
-      },
-      {
-        "command": "neonLocal.schema.editView",
-        "title": "Edit View",
-        "icon": "$(edit)"
-      },
-      {
-        "command": "neonLocal.schema.dropView",
-        "title": "Drop View",
-        "icon": "$(trash)"
-      },
-      {
-        "command": "neonLocal.schema.refreshMaterializedView",
-        "title": "Refresh Materialized View",
-        "icon": "$(sync)"
-      },
-      {
-        "command": "neonLocal.schema.showUsers",
-        "title": "Manage Users & Roles",
-        "icon": "$(person)"
-      },
-      {
-        "command": "neonLocal.schema.createUser",
-        "title": "Create Role",
-        "icon": "$(add)"
-      },
-      {
-        "command": "neonLocal.schema.dropUser",
-        "title": "Drop User/Role",
-        "icon": "$(trash)"
-      },
-      {
-        "command": "neonLocal.schema.changePassword",
-        "title": "Change Password",
+        "command": "neon.copyRolePassword",
+        "title": "Copy Password",
+        "category": "Neon",
         "icon": "$(key)"
       },
       {
-        "command": "neonLocal.schema.resetRolePassword",
-        "title": "Reset Password (Neon API)",
-        "icon": "$(sync)"
+        "command": "neon.resetRolePassword",
+        "title": "Reset Password…",
+        "category": "Neon"
       },
       {
-        "command": "neonLocal.schema.editRole",
-        "title": "Edit Role",
-        "icon": "$(edit)"
+        "command": "neon.changeRolePassword",
+        "title": "Change Password…",
+        "category": "Neon"
       },
       {
-        "command": "neonLocal.schema.dropRole",
-        "title": "Drop Role",
-        "icon": "$(trash)"
-      },
-      {
-        "command": "neonLocal.schema.createDatabase",
-        "title": "Create Database",
+        "command": "neon.createSchema",
+        "title": "Create Schema…",
+        "category": "Neon",
         "icon": "$(add)"
       },
       {
-        "command": "neonLocal.schema.dropDatabase",
-        "title": "Drop Database",
-        "icon": "$(trash)"
+        "command": "neon.editSchema",
+        "title": "Edit Schema…",
+        "category": "Neon",
+        "icon": "$(edit)"
       },
       {
-        "command": "neonLocal.schema.importData",
-        "title": "Import Data",
+        "command": "neon.dropSchema",
+        "title": "Drop Schema…",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.schemaProperties",
+        "title": "Properties",
+        "category": "Neon",
+        "icon": "$(info)"
+      },
+      {
+        "command": "neon.createTable",
+        "title": "Create Table…",
+        "category": "Neon",
+        "icon": "$(add)"
+      },
+      {
+        "command": "neon.editTable",
+        "title": "Edit Table…",
+        "category": "Neon",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "neon.truncateTable",
+        "title": "Truncate Table…",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.dropTable",
+        "title": "Drop Table…",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.addColumn",
+        "title": "Add Column…",
+        "category": "Neon",
+        "icon": "$(add)"
+      },
+      {
+        "command": "neon.editColumn",
+        "title": "Edit Column…",
+        "category": "Neon",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "neon.dropColumn",
+        "title": "Drop Column…",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.createIndex",
+        "title": "Create Index…",
+        "category": "Neon",
+        "icon": "$(add)"
+      },
+      {
+        "command": "neon.reindex",
+        "title": "Rebuild Index",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.dropIndex",
+        "title": "Drop Index…",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.createView",
+        "title": "Create View…",
+        "category": "Neon",
+        "icon": "$(add)"
+      },
+      {
+        "command": "neon.editView",
+        "title": "Edit View",
+        "category": "Neon",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "neon.refreshMaterializedView",
+        "title": "Refresh Materialized View",
+        "category": "Neon",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "neon.dropView",
+        "title": "Drop View…",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.createFunction",
+        "title": "Create Function…",
+        "category": "Neon",
+        "icon": "$(add)"
+      },
+      {
+        "command": "neon.editFunction",
+        "title": "Edit Function",
+        "category": "Neon",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "neon.dropFunction",
+        "title": "Drop Function…",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.createSequence",
+        "title": "Create Sequence…",
+        "category": "Neon",
+        "icon": "$(add)"
+      },
+      {
+        "command": "neon.editSequence",
+        "title": "Edit Sequence…",
+        "category": "Neon",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "neon.restartSequence",
+        "title": "Restart Sequence…",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.setSequenceValue",
+        "title": "Set Current Value…",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.dropSequence",
+        "title": "Drop Sequence…",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.createConstraint",
+        "title": "Add Constraint…",
+        "category": "Neon",
+        "icon": "$(add)"
+      },
+      {
+        "command": "neon.createForeignKey",
+        "title": "Add Foreign Key…",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.editConstraint",
+        "title": "Edit Constraint",
+        "category": "Neon",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "neon.dropConstraint",
+        "title": "Drop Constraint…",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.showProperties",
+        "title": "Properties",
+        "category": "Neon",
+        "icon": "$(info)"
+      },
+      {
+        "command": "neon.createTrigger",
+        "title": "Create Trigger…",
+        "category": "Neon",
+        "icon": "$(add)"
+      },
+      {
+        "command": "neon.editTrigger",
+        "title": "Edit Trigger",
+        "category": "Neon",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "neon.enableTrigger",
+        "title": "Enable Trigger",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.disableTrigger",
+        "title": "Disable Trigger",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.dropTrigger",
+        "title": "Drop Trigger…",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.createPolicy",
+        "title": "Create Policy…",
+        "category": "Neon",
+        "icon": "$(add)"
+      },
+      {
+        "command": "neon.editPolicy",
+        "title": "Edit Policy…",
+        "category": "Neon",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "neon.dropPolicy",
+        "title": "Drop Policy…",
+        "category": "Neon"
+      },
+      {
+        "command": "neon.managePrivileges",
+        "title": "Manage Privileges…",
+        "category": "Neon",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "neon.importData",
+        "title": "Import Data…",
+        "category": "Neon",
         "icon": "$(cloud-upload)"
       },
       {
-        "command": "neonLocal.schema.exportData",
-        "title": "Export Data",
+        "command": "neon.exportData",
+        "title": "Export Data…",
+        "category": "Neon",
         "icon": "$(cloud-download)"
       },
       {
-        "command": "neonLocal.schema.createFunction",
-        "title": "Create Function/Procedure",
-        "icon": "$(add)"
-      },
-      {
-        "command": "neonLocal.schema.editFunction",
-        "title": "Edit Function",
-        "icon": "$(edit)"
-      },
-      {
-        "command": "neonLocal.schema.dropFunction",
-        "title": "Drop Function",
-        "icon": "$(trash)"
-      },
-      {
-        "command": "neonLocal.schema.createSequence",
-        "title": "Create Sequence",
-        "icon": "$(add)"
-      },
-      {
-        "command": "neonLocal.schema.alterSequence",
-        "title": "Edit Sequence",
-        "icon": "$(edit)"
-      },
-      {
-        "command": "neonLocal.schema.dropSequence",
-        "title": "Drop Sequence",
-        "icon": "$(trash)"
-      },
-      {
-        "command": "neonLocal.schema.restartSequence",
-        "title": "Restart Sequence",
-        "icon": "$(debug-restart)"
-      },
-      {
-        "command": "neonLocal.schema.setSequenceValue",
-        "title": "Set Current Value",
-        "icon": "$(symbol-numeric)"
-      },
-      {
-        "command": "neonLocal.schema.createForeignKey",
-        "title": "Create Foreign Key",
-        "icon": "$(link)"
-      },
-      {
-        "command": "neonLocal.schema.viewForeignKeyProperties",
-        "title": "Foreign Key Properties",
-        "icon": "$(info)"
-      },
-      {
-        "command": "neonLocal.schema.dropForeignKey",
-        "title": "Drop Foreign Key",
-        "icon": "$(trash)"
-      },
-      {
-        "command": "neonLocal.schema.createConstraint",
-        "title": "Create Constraint",
-        "icon": "$(add)"
-      },
-      {
-        "command": "neonLocal.schema.dropConstraint",
-        "title": "Drop Constraint",
-        "icon": "$(trash)"
-      },
-      {
-        "command": "neonLocal.schema.editConstraint",
-        "title": "Edit Constraint",
-        "icon": "$(edit)"
-      },
-      {
-        "command": "neonLocal.schema.createTrigger",
-        "title": "Create Trigger",
-        "icon": "$(add)"
-      },
-      {
-        "command": "neonLocal.schema.editTrigger",
-        "title": "Edit Trigger",
-        "icon": "$(edit)"
-      },
-      {
-        "command": "neonLocal.schema.viewTriggerProperties",
-        "title": "Trigger Properties",
-        "icon": "$(info)"
-      },
-      {
-        "command": "neonLocal.schema.enableTrigger",
-        "title": "Enable Trigger",
-        "icon": "$(check)"
-      },
-      {
-        "command": "neonLocal.schema.disableTrigger",
-        "title": "Disable Trigger",
-        "icon": "$(circle-slash)"
-      },
-      {
-        "command": "neonLocal.schema.dropTrigger",
-        "title": "Drop Trigger",
-        "icon": "$(trash)"
-      },
-      {
-        "command": "neonLocal.schema.createPolicy",
-        "title": "Create Policy",
-        "icon": "$(add)"
-      },
-      {
-        "command": "neonLocal.schema.editPolicy",
-        "title": "Edit Policy",
-        "icon": "$(edit)"
-      },
-      {
-        "command": "neonLocal.schema.dropPolicy",
-        "title": "Drop Policy",
-        "icon": "$(trash)"
-      },
-      {
-        "command": "neonLocal.schema.createColumn",
-        "title": "Add Column",
-        "icon": "$(add)"
-      },
-      {
-        "command": "neonLocal.schema.editColumn",
-        "title": "Edit Column",
-        "icon": "$(edit)"
-      },
-      {
-        "command": "neonLocal.schema.dropColumn",
-        "title": "Drop Column",
-        "icon": "$(trash)"
-      },
-      {
-        "command": "neonLocal.schema.openInConsole",
-        "title": "Open in Neon Console",
-        "icon": "$(link-external)"
+        "command": "neon.generateModels",
+        "title": "Generate ORM Models…",
+        "category": "Neon",
+        "icon": "$(symbol-class)"
       }
     ],
-    "configuration": {
-      "title": "Neon - Serverless Postgres",
-      "properties": {
-        "neonLocal.apiKey": {
-          "type": "string",
-          "description": "API key for Neon authentication",
-          "scope": "application"
-        },
-        "neonLocal.refreshToken": {
-          "type": "string",
-          "description": "Refresh token for Neon authentication",
-          "scope": "application"
-        },
-        "neonLocal.projectId": {
-          "type": "string",
-          "description": "Selected Neon project ID",
-          "scope": "application"
-        },
-        "neonLocal.driver": {
-          "type": "string",
-          "enum": [
-            "postgres",
-            "serverless"
-          ],
-          "default": "postgres",
-          "description": "Database driver to use",
-          "scope": "application"
-        },
-        "neonLocal.deleteOnStop": {
-          "type": "boolean",
-          "default": false,
-          "description": "Whether to delete the container when stopping the proxy",
-          "scope": "application"
-        },
-        "neonLocal.connectionType": {
-          "type": "string",
-          "enum": [
-            "existing",
-            "new"
-          ],
-          "default": "existing",
-          "description": "Type of connection to create",
-          "scope": "application"
-        },
-        "neonLocal.persistentApiToken": {
-          "type": "string",
-          "description": "Persistent API token for creating new branches",
-          "scope": "application"
-        },
-        "neonLocal.workspacePath": {
-          "type": "string",
-          "description": "Absolute path to the workspace root directory"
-        },
-        "neonLocal.port": {
-          "type": "number",
-          "default": 5432,
-          "minimum": 1024,
-          "maximum": 65535,
-          "description": "Local port to use for the database proxy container",
-          "scope": "application"
-        },
-        "neonLocal.oauthCallbackPort": {
-          "type": [
-            "number",
-            "string"
-          ],
-          "default": "auto",
-          "description": "Port for OAuth callback server. Set to 'auto' for dynamic port assignment, or specify a port number (1024-65535)",
-          "scope": "application"
-        }
-      }
-    },
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "neon-local-connect",
+          "id": "neon",
           "title": "Neon - Serverless Postgres",
-          "icon": "resources/Nl.svg"
+          "icon": "resources/neon.svg"
+        }
+      ],
+      "panel": [
+        {
+          "id": "neonResults",
+          "title": "Neon",
+          "icon": "resources/neon.svg"
         }
       ]
     },
     "views": {
-      "neon-local-connect": [
+      "neon": [
+        {
+          "id": "neon.branch",
+          "name": "Branch",
+          "icon": "resources/neon.svg"
+        }
+      ],
+      "neonResults": [
         {
           "type": "webview",
-          "id": "neonLocalConnect",
-          "name": "Branch Connection"
-        },
-        {
-          "type": "tree",
-          "id": "neonLocalSchema",
-          "name": "Databases",
-          "when": "neonLocal.connected"
-        },
-        {
-          "type": "webview",
-          "id": "neonLocalMcpServer",
-          "name": "MCP Server",
-          "when": "neonLocal.authenticated"
+          "id": "neon.results",
+          "name": "Query Results",
+          "icon": "resources/neon.svg"
         }
       ]
     },
+    "viewsWelcome": [
+      {
+        "view": "neon.branch",
+        "contents": "Loading your Neon account…",
+        "when": "neon.phase == restoring"
+      },
+      {
+        "view": "neon.branch",
+        "contents": "Sign in to work with your Neon databases.\n[Sign in to Neon](command:neon.signIn)\nYou can also [sign in with an API key](command:neon.signInWithApiKey).",
+        "when": "neon.phase == signedOut"
+      },
+      {
+        "view": "neon.branch",
+        "contents": "Finish signing in to Neon in your browser, or cancel from the notification.",
+        "when": "neon.phase == signingIn"
+      },
+      {
+        "view": "neon.branch",
+        "contents": "Select the Neon branch this workspace works with. If a connection string in a .env file points at one of your branches, it’s selected for you.\n[Select Branch](command:neon.switchBranch)",
+        "when": "neon.phase == signedIn && !neon.hasBranch && !neon.detecting"
+      },
+      {
+        "view": "neon.branch",
+        "contents": "Looking for your Neon branch in this workspace’s .env files…",
+        "when": "neon.phase == signedIn && !neon.hasBranch && neon.detecting"
+      }
+    ],
     "menus": {
       "view/title": [
         {
-          "command": "neonLocal.connect.refresh",
-          "when": "view == neonLocalConnect",
-          "group": "navigation"
+          "command": "neon.switchBranch",
+          "when": "view == neon.branch && neon.phase == signedIn",
+          "group": "navigation@0"
         },
         {
-          "command": "neonLocal.schema.refresh",
-          "when": "view == neonLocalSchema",
-          "group": "navigation"
+          "command": "neon.refresh",
+          "when": "view == neon.branch && neon.phase == signedIn",
+          "group": "navigation@1"
         },
         {
-          "command": "neonLocal.mcpServer.refresh",
-          "when": "view == neonLocalMcpServer",
-          "group": "navigation"
+          "command": "neon.signOut",
+          "when": "view == neon.branch && neon.phase == signedIn",
+          "group": "account@1"
         },
         {
-          "command": "neonLocal.mcpServer.enable",
-          "when": "view == neonLocalMcpServer && !neonLocal.mcpServer.autoConfigEnabled",
-          "group": "navigation"
+          "command": "neon.getStarted",
+          "when": "view == neon.branch && neon.phase == signedIn",
+          "group": "ai@1"
         },
         {
-          "command": "neonLocal.mcpServer.disable",
-          "when": "view == neonLocalMcpServer && neonLocal.mcpServer.autoConfigEnabled",
-          "group": "navigation"
+          "command": "neon.configureMcpServer",
+          "when": "view == neon.branch",
+          "group": "ai@2"
+        },
+        {
+          "command": "neon.createBranch",
+          "when": "view == neon.branch && neon.phase == signedIn && neon.hasBranch",
+          "group": "1_branch@1"
+        },
+        {
+          "command": "neon.createDatabase",
+          "when": "view == neon.branch && neon.phase == signedIn && neon.hasBranch",
+          "group": "1_branch@2"
+        },
+        {
+          "command": "neon.createRole",
+          "when": "view == neon.branch && neon.phase == signedIn && neon.hasBranch",
+          "group": "1_branch@3"
+        },
+        {
+          "command": "neon.copyConnectionString",
+          "when": "view == neon.branch && neon.phase == signedIn && neon.hasBranch",
+          "group": "2_branch@1"
+        },
+        {
+          "command": "neon.openInConsole",
+          "when": "view == neon.branch && neon.phase == signedIn && neon.hasBranch",
+          "group": "2_branch@2"
+        },
+        {
+          "command": "neon.resetFromParent",
+          "when": "view == neon.branch && neon.phase == signedIn && neon.hasBranch && neon.branchHasParent && !neon.branchIsDefault",
+          "group": "3_branch@1"
+        },
+        {
+          "command": "neon.deleteBranch",
+          "when": "view == neon.branch && neon.phase == signedIn && neon.hasBranch && !neon.branchIsDefault",
+          "group": "3_branch@2"
         }
       ],
       "view/item/context": [
         {
-          "command": "neonLocal.schema.showContextMenu",
-          "when": "view == neonLocalSchema && (viewItem == connection || viewItem == database || viewItem == schema || viewItem == table || viewItem == regularView || viewItem == materializedView || viewItem == function || viewItem == sequence || viewItem == foreignkey || viewItem == triggerEnabled || viewItem == triggerDisabled || viewItem == regularRole || viewItem == neonSuperuserRole || viewItem == container || viewItem == column || viewItem == index || viewItem == constraint || viewItem == policy)",
-          "group": "inline"
+          "command": "neon.copyConnectionString",
+          "when": "view == neon.branch && viewItem == database",
+          "group": "inline@1"
         },
         {
-          "command": "neonLocal.schema.queryTable",
-          "when": "view == neonLocalSchema && (viewItem == table || viewItem == regularView || viewItem == materializedView)",
-          "group": "inline"
+          "command": "neon.newQuery",
+          "when": "view == neon.branch && viewItem =~ /^(database|schema)$/",
+          "group": "inline@0"
         },
         {
-          "command": "neonLocal.schema.resetFromParent",
-          "when": "view == neonLocalSchema && viewItem == connection"
+          "command": "neon.newQuery",
+          "when": "view == neon.branch && viewItem =~ /^(database|schema)$/",
+          "group": "1_sql@1"
         },
         {
-          "command": "neonLocal.schema.openInConsole",
-          "when": "view == neonLocalSchema && viewItem == connection"
+          "command": "neon.launchPsql",
+          "when": "view == neon.branch && viewItem == database",
+          "group": "1_sql@2"
         },
         {
-          "command": "neonLocal.schema.createDatabase",
-          "when": "view == neonLocalSchema && viewItem == databasesContainer",
-          "group": "inline"
+          "command": "neon.copyConnectionString",
+          "when": "view == neon.branch && viewItem == database",
+          "group": "2_copy@1"
         },
         {
-          "command": "neonLocal.schema.createDatabase",
-          "when": "view == neonLocalSchema && (viewItem == databasesContainer)"
+          "command": "neon.queryTable",
+          "when": "view == neon.branch && viewItem =~ /^(table|view)/",
+          "group": "inline@1"
         },
         {
-          "command": "neonLocal.schema.launchPsql",
-          "when": "view == neonLocalSchema && viewItem == database"
+          "command": "neon.queryTable",
+          "when": "view == neon.branch && viewItem =~ /^(table|view)/",
+          "group": "1_sql@1"
         },
         {
-          "command": "neonLocal.schema.openSqlEditorForDatabase",
-          "when": "view == neonLocalSchema && viewItem == database",
-          "group": "inline"
+          "command": "neon.viewTableData",
+          "when": "view == neon.branch && viewItem =~ /^(table|view)/",
+          "group": "1_sql@2"
         },
         {
-          "command": "neonLocal.schema.openSqlEditorForDatabase",
-          "when": "view == neonLocalSchema && viewItem == database",
-          "group": "database_actions@1"
+          "command": "neon.viewTableData",
+          "when": "view == neon.branch && viewItem =~ /^(table|view)/",
+          "group": "inline@2"
         },
         {
-          "command": "neonLocal.schema.createSchema",
-          "when": "view == neonLocalSchema && viewItem == schemasContainer",
-          "group": "inline"
+          "command": "neon.resetFromParent",
+          "when": "view == neon.branch && viewItem == branch",
+          "group": "9_delete@0"
         },
         {
-          "command": "neonLocal.schema.createSchema",
-          "when": "view == neonLocalSchema && viewItem == schemasContainer"
+          "command": "neon.createRole",
+          "when": "view == neon.branch && viewItem == group.roles",
+          "group": "inline@1"
         },
         {
-          "command": "neonLocal.schema.openSqlEditorForSchema",
-          "when": "view == neonLocalSchema && viewItem == schema",
-          "group": "inline"
+          "command": "neon.createRole",
+          "when": "view == neon.branch && viewItem == group.roles",
+          "group": "1_create@1"
         },
         {
-          "command": "neonLocal.schema.openSqlEditorForSchema",
-          "when": "view == neonLocalSchema && viewItem == schema",
-          "group": "schema_actions@0"
+          "command": "neon.editRole",
+          "when": "view == neon.branch && viewItem =~ /^role/",
+          "group": "2_edit@1"
         },
         {
-          "command": "neonLocal.schema.editSchema",
-          "when": "view == neonLocalSchema && viewItem == schema",
-          "group": "schema_actions@1"
+          "command": "neon.changeRolePassword",
+          "when": "view == neon.branch && viewItem =~ /^role/",
+          "group": "2_edit@2"
         },
         {
-          "command": "neonLocal.schema.dropSchema",
-          "when": "view == neonLocalSchema && viewItem == schema",
-          "group": "schema_actions@2"
+          "command": "neon.copyRolePassword",
+          "when": "view == neon.branch && viewItem =~ /^role/",
+          "group": "inline@1"
         },
         {
-          "command": "neonLocal.schema.createTable",
-          "when": "view == neonLocalSchema && viewItem == tablesContainer",
-          "group": "inline"
+          "command": "neon.copyRolePassword",
+          "when": "view == neon.branch && viewItem =~ /^role/",
+          "group": "2_edit@3"
         },
         {
-          "command": "neonLocal.schema.createTable",
-          "when": "view == neonLocalSchema && viewItem == tablesContainer"
+          "command": "neon.resetRolePassword",
+          "when": "view == neon.branch && viewItem == role",
+          "group": "2_edit@4"
         },
         {
-          "command": "neonLocal.schema.viewTableData",
-          "when": "view == neonLocalSchema && viewItem == table",
-          "group": "inline"
+          "command": "neon.deleteRole",
+          "when": "view == neon.branch && viewItem == role",
+          "group": "9_delete@1"
         },
         {
-          "command": "neonLocal.schema.queryTable",
-          "when": "view == neonLocalSchema && viewItem == table",
-          "group": "1_table_use@1"
+          "command": "neon.createSchema",
+          "when": "view == neon.branch && viewItem == database",
+          "group": "1_create@1"
         },
         {
-          "command": "neonLocal.schema.viewTableData",
-          "when": "view == neonLocalSchema && viewItem == table",
-          "group": "1_table_use@2"
+          "command": "neon.managePrivileges",
+          "when": "view == neon.branch && viewItem == database",
+          "group": "8_info@1"
         },
         {
-          "command": "neonLocal.schema.importData",
-          "when": "view == neonLocalSchema && viewItem == table",
-          "group": "1_table_use@3"
+          "command": "neon.deleteDatabase",
+          "when": "view == neon.branch && viewItem == database",
+          "group": "9_delete@1"
         },
         {
-          "command": "neonLocal.schema.exportData",
-          "when": "view == neonLocalSchema && viewItem == table",
-          "group": "1_table_use@4"
+          "command": "neon.createTable",
+          "when": "view == neon.branch && viewItem == schema",
+          "group": "1_create@1"
         },
         {
-          "command": "neonLocal.schema.editTable",
-          "when": "view == neonLocalSchema && viewItem == table",
-          "group": "1_table_use@5"
+          "command": "neon.createView",
+          "when": "view == neon.branch && viewItem == schema",
+          "group": "1_create@2"
         },
         {
-          "command": "neonLocal.schema.truncateTable",
-          "when": "view == neonLocalSchema && viewItem == table",
-          "group": "2_table_danger@1"
+          "command": "neon.createFunction",
+          "when": "view == neon.branch && viewItem == schema",
+          "group": "1_create@3"
         },
         {
-          "command": "neonLocal.schema.dropTable",
-          "when": "view == neonLocalSchema && viewItem == table",
-          "group": "2_table_danger@2"
+          "command": "neon.createSequence",
+          "when": "view == neon.branch && viewItem == schema",
+          "group": "1_create@4"
         },
         {
-          "command": "neonLocal.schema.createColumn",
-          "when": "view == neonLocalSchema && viewItem == columnsContainer",
-          "group": "inline"
+          "command": "neon.editSchema",
+          "when": "view == neon.branch && viewItem == schema",
+          "group": "2_edit@1"
         },
         {
-          "command": "neonLocal.schema.createColumn",
-          "when": "view == neonLocalSchema && viewItem == columnsContainer"
+          "command": "neon.generateModels",
+          "when": "view == neon.branch && viewItem == schema",
+          "group": "3_data@1"
         },
         {
-          "command": "neonLocal.schema.editColumn",
-          "when": "view == neonLocalSchema && viewItem == column",
-          "group": "column_actions@1"
+          "command": "neon.schemaProperties",
+          "when": "view == neon.branch && viewItem == schema",
+          "group": "8_info@1"
         },
         {
-          "command": "neonLocal.schema.dropColumn",
-          "when": "view == neonLocalSchema && viewItem == column",
-          "group": "column_actions@2"
+          "command": "neon.managePrivileges",
+          "when": "view == neon.branch && viewItem == schema",
+          "group": "8_info@2"
         },
         {
-          "command": "neonLocal.schema.createIndex",
-          "when": "view == neonLocalSchema && viewItem == indexesContainer",
-          "group": "inline"
+          "command": "neon.dropSchema",
+          "when": "view == neon.branch && viewItem == schema",
+          "group": "9_delete@1"
         },
         {
-          "command": "neonLocal.schema.createIndex",
-          "when": "view == neonLocalSchema && viewItem == indexesContainer"
+          "command": "neon.createTable",
+          "when": "view == neon.branch && viewItem == group.table",
+          "group": "inline@1"
         },
         {
-          "command": "neonLocal.schema.reindexIndex",
-          "when": "view == neonLocalSchema && viewItem == index",
-          "group": "index_actions@1"
+          "command": "neon.createTable",
+          "when": "view == neon.branch && viewItem == group.table",
+          "group": "1_create@1"
         },
         {
-          "command": "neonLocal.schema.dropIndex",
-          "when": "view == neonLocalSchema && viewItem == index",
-          "group": "index_actions@2"
+          "command": "neon.createView",
+          "when": "view == neon.branch && viewItem == group.view",
+          "group": "inline@1"
         },
         {
-          "command": "neonLocal.schema.createConstraint",
-          "when": "view == neonLocalSchema && viewItem == constraintsContainer",
-          "group": "inline"
+          "command": "neon.createView",
+          "when": "view == neon.branch && viewItem == group.view",
+          "group": "1_create@1"
         },
         {
-          "command": "neonLocal.schema.createConstraint",
-          "when": "view == neonLocalSchema && viewItem == constraintsContainer"
+          "command": "neon.createFunction",
+          "when": "view == neon.branch && viewItem == group.function",
+          "group": "inline@1"
         },
         {
-          "command": "neonLocal.schema.editConstraint",
-          "when": "view == neonLocalSchema && viewItem == constraint",
-          "group": "constraint_actions@1"
+          "command": "neon.createFunction",
+          "when": "view == neon.branch && viewItem == group.function",
+          "group": "1_create@1"
         },
         {
-          "command": "neonLocal.schema.dropConstraint",
-          "when": "view == neonLocalSchema && viewItem == constraint",
-          "group": "constraint_actions@2"
+          "command": "neon.createSequence",
+          "when": "view == neon.branch && viewItem == group.sequence",
+          "group": "inline@1"
         },
         {
-          "command": "neonLocal.schema.createPolicy",
-          "when": "view == neonLocalSchema && viewItem == policiesContainer",
-          "group": "inline"
+          "command": "neon.createSequence",
+          "when": "view == neon.branch && viewItem == group.sequence",
+          "group": "1_create@1"
         },
         {
-          "command": "neonLocal.schema.createPolicy",
-          "when": "view == neonLocalSchema && viewItem == policiesContainer"
+          "command": "neon.createIndex",
+          "when": "view == neon.branch && viewItem == group.index",
+          "group": "inline@1"
         },
         {
-          "command": "neonLocal.schema.editPolicy",
-          "when": "view == neonLocalSchema && viewItem == policy",
-          "group": "policy_actions@1"
+          "command": "neon.createIndex",
+          "when": "view == neon.branch && viewItem == group.index",
+          "group": "1_create@1"
         },
         {
-          "command": "neonLocal.schema.dropPolicy",
-          "when": "view == neonLocalSchema && viewItem == policy",
-          "group": "policy_actions@2"
+          "command": "neon.createConstraint",
+          "when": "view == neon.branch && viewItem == group.constraint",
+          "group": "inline@1"
         },
         {
-          "command": "neonLocal.schema.createView",
-          "when": "view == neonLocalSchema && viewItem == viewsContainer",
-          "group": "inline"
+          "command": "neon.createConstraint",
+          "when": "view == neon.branch && viewItem == group.constraint",
+          "group": "1_create@1"
         },
         {
-          "command": "neonLocal.schema.createView",
-          "when": "view == neonLocalSchema && viewItem == viewsContainer"
+          "command": "neon.createTrigger",
+          "when": "view == neon.branch && viewItem == group.trigger",
+          "group": "inline@1"
         },
         {
-          "command": "neonLocal.schema.queryTable",
-          "when": "view == neonLocalSchema && (viewItem == regularView || viewItem == materializedView)",
-          "group": "view_actions@1"
+          "command": "neon.createTrigger",
+          "when": "view == neon.branch && viewItem == group.trigger",
+          "group": "1_create@1"
         },
         {
-          "command": "neonLocal.schema.refreshMaterializedView",
-          "when": "view == neonLocalSchema && viewItem == materializedView",
-          "group": "view_actions@2"
+          "command": "neon.createPolicy",
+          "when": "view == neon.branch && viewItem == group.policy",
+          "group": "inline@1"
         },
         {
-          "command": "neonLocal.schema.editView",
-          "when": "view == neonLocalSchema && (viewItem == regularView || viewItem == materializedView)",
-          "group": "view_actions@3"
+          "command": "neon.createPolicy",
+          "when": "view == neon.branch && viewItem == group.policy",
+          "group": "1_create@1"
         },
         {
-          "command": "neonLocal.schema.dropView",
-          "when": "view == neonLocalSchema && (viewItem == regularView || viewItem == materializedView)",
-          "group": "view_actions@4"
+          "command": "neon.createForeignKey",
+          "when": "view == neon.branch && viewItem == group.constraint",
+          "group": "1_create@2"
         },
         {
-          "command": "neonLocal.schema.createSequence",
-          "when": "view == neonLocalSchema && viewItem == sequencesContainer",
-          "group": "inline"
+          "command": "neon.editTable",
+          "when": "view == neon.branch && viewItem == table",
+          "group": "2_edit@1"
         },
         {
-          "command": "neonLocal.schema.createSequence",
-          "when": "view == neonLocalSchema && viewItem == sequencesContainer"
+          "command": "neon.addColumn",
+          "when": "view == neon.branch && viewItem == table",
+          "group": "1_create@1"
         },
         {
-          "command": "neonLocal.schema.alterSequence",
-          "when": "view == neonLocalSchema && viewItem == sequence",
-          "group": "sequence_actions@1"
+          "command": "neon.createIndex",
+          "when": "view == neon.branch && viewItem == table",
+          "group": "1_create@2"
         },
         {
-          "command": "neonLocal.schema.dropSequence",
-          "when": "view == neonLocalSchema && viewItem == sequence",
-          "group": "sequence_actions@2"
+          "command": "neon.createConstraint",
+          "when": "view == neon.branch && viewItem == table",
+          "group": "1_create@3"
         },
         {
-          "command": "neonLocal.schema.createUser",
-          "when": "view == neonLocalSchema && viewItem == rolesContainer",
-          "group": "inline"
+          "command": "neon.createForeignKey",
+          "when": "view == neon.branch && viewItem == table",
+          "group": "1_create@4"
         },
         {
-          "command": "neonLocal.schema.createUser",
-          "when": "view == neonLocalSchema && viewItem == rolesContainer"
+          "command": "neon.createTrigger",
+          "when": "view == neon.branch && viewItem == table",
+          "group": "1_create@5"
         },
         {
-          "command": "neonLocal.schema.editRole",
-          "when": "view == neonLocalSchema && viewItem == regularRole",
-          "group": "role_actions@1"
+          "command": "neon.createPolicy",
+          "when": "view == neon.branch && viewItem == table",
+          "group": "1_create@6"
         },
         {
-          "command": "neonLocal.schema.changePassword",
-          "when": "view == neonLocalSchema && viewItem == regularRole",
-          "group": "role_actions@2"
+          "command": "neon.importData",
+          "when": "view == neon.branch && viewItem == table",
+          "group": "3_data@1"
         },
         {
-          "command": "neonLocal.schema.resetRolePassword",
-          "when": "view == neonLocalSchema && viewItem == neonSuperuserRole",
-          "group": "role_actions@3"
+          "command": "neon.exportData",
+          "when": "view == neon.branch && viewItem =~ /^(table|view)/",
+          "group": "3_data@2"
         },
         {
-          "command": "neonLocal.schema.dropRole",
-          "when": "view == neonLocalSchema && (viewItem == regularRole || viewItem == neonSuperuserRole)",
-          "group": "role_actions@4"
+          "command": "neon.generateModels",
+          "when": "view == neon.branch && viewItem == table",
+          "group": "3_data@3"
+        },
+        {
+          "command": "neon.managePrivileges",
+          "when": "view == neon.branch && viewItem =~ /^(table|view|function|sequence)/",
+          "group": "8_info@1"
+        },
+        {
+          "command": "neon.truncateTable",
+          "when": "view == neon.branch && viewItem == table",
+          "group": "9_delete@1"
+        },
+        {
+          "command": "neon.dropTable",
+          "when": "view == neon.branch && viewItem == table",
+          "group": "9_delete@2"
+        },
+        {
+          "command": "neon.editView",
+          "when": "view == neon.branch && viewItem =~ /^view/",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "neon.refreshMaterializedView",
+          "when": "view == neon.branch && viewItem == view.materialized",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "neon.dropView",
+          "when": "view == neon.branch && viewItem =~ /^view/",
+          "group": "9_delete@1"
+        },
+        {
+          "command": "neon.editFunction",
+          "when": "view == neon.branch && viewItem == function",
+          "group": "inline@1"
+        },
+        {
+          "command": "neon.editFunction",
+          "when": "view == neon.branch && viewItem == function",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "neon.dropFunction",
+          "when": "view == neon.branch && viewItem == function",
+          "group": "9_delete@1"
+        },
+        {
+          "command": "neon.editSequence",
+          "when": "view == neon.branch && viewItem == sequence",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "neon.restartSequence",
+          "when": "view == neon.branch && viewItem == sequence",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "neon.setSequenceValue",
+          "when": "view == neon.branch && viewItem == sequence",
+          "group": "2_edit@3"
+        },
+        {
+          "command": "neon.dropSequence",
+          "when": "view == neon.branch && viewItem == sequence",
+          "group": "9_delete@1"
+        },
+        {
+          "command": "neon.editColumn",
+          "when": "view == neon.branch && viewItem == column",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "neon.dropColumn",
+          "when": "view == neon.branch && viewItem == column",
+          "group": "9_delete@1"
+        },
+        {
+          "command": "neon.reindex",
+          "when": "view == neon.branch && viewItem == index",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "neon.dropIndex",
+          "when": "view == neon.branch && viewItem == index",
+          "group": "9_delete@1"
+        },
+        {
+          "command": "neon.editConstraint",
+          "when": "view == neon.branch && viewItem =~ /^constraint/",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "neon.showProperties",
+          "when": "view == neon.branch && viewItem =~ /^(constraint|trigger|index)/",
+          "group": "8_info@1"
+        },
+        {
+          "command": "neon.dropConstraint",
+          "when": "view == neon.branch && viewItem =~ /^constraint/",
+          "group": "9_delete@1"
+        },
+        {
+          "command": "neon.editTrigger",
+          "when": "view == neon.branch && viewItem =~ /^trigger/",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "neon.disableTrigger",
+          "when": "view == neon.branch && viewItem == trigger",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "neon.enableTrigger",
+          "when": "view == neon.branch && viewItem == trigger.disabled",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "neon.dropTrigger",
+          "when": "view == neon.branch && viewItem =~ /^trigger/",
+          "group": "9_delete@1"
+        },
+        {
+          "command": "neon.editPolicy",
+          "when": "view == neon.branch && viewItem == policy",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "neon.dropPolicy",
+          "when": "view == neon.branch && viewItem == policy",
+          "group": "9_delete@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "neon.signIn",
+          "when": "neon.phase == signedOut"
+        },
+        {
+          "command": "neon.signOut",
+          "when": "neon.phase == signedIn"
+        },
+        {
+          "command": "neon.refresh",
+          "when": "neon.phase == signedIn"
+        },
+        {
+          "command": "neon.createBranch",
+          "when": "neon.phase == signedIn && neon.hasBranch"
+        },
+        {
+          "command": "neon.deleteBranch",
+          "when": "neon.phase == signedIn && neon.hasBranch && !neon.branchIsDefault"
+        },
+        {
+          "command": "neon.copyConnectionString",
+          "when": "neon.phase == signedIn && neon.hasBranch"
+        },
+        {
+          "command": "neon.openInConsole",
+          "when": "neon.phase == signedIn && neon.hasBranch"
+        },
+        {
+          "command": "neon.newQuery",
+          "when": "neon.phase == signedIn"
+        },
+        {
+          "command": "neon.runQuery",
+          "when": "editorLangId == sql && neon.phase == signedIn"
+        },
+        {
+          "command": "neon.selectDatabase",
+          "when": "editorLangId == sql && neon.phase == signedIn"
+        },
+        {
+          "command": "neon.queryTable",
+          "when": "false"
+        },
+        {
+          "command": "neon.viewTableData",
+          "when": "false"
+        },
+        {
+          "command": "neon.launchPsql",
+          "when": "false"
+        },
+        {
+          "command": "neon.signInWithApiKey",
+          "when": "neon.phase == signedOut"
+        },
+        {
+          "command": "neon.getStarted",
+          "when": "neon.phase == signedIn"
+        },
+        {
+          "command": "neon.configureMcpServer",
+          "when": "true"
+        },
+        {
+          "command": "neon.enableMcpServer",
+          "when": "!config.neon.mcp.enabled"
+        },
+        {
+          "command": "neon.disableMcpServer",
+          "when": "config.neon.mcp.enabled"
+        },
+        {
+          "command": "neon.resetFromParent",
+          "when": "neon.phase == signedIn && neon.hasBranch && neon.branchHasParent && !neon.branchIsDefault"
+        },
+        {
+          "command": "neon.createDatabase",
+          "when": "neon.phase == signedIn && neon.hasBranch"
+        },
+        {
+          "command": "neon.deleteDatabase",
+          "when": "false"
+        },
+        {
+          "command": "neon.createRole",
+          "when": "neon.phase == signedIn && neon.hasBranch"
+        },
+        {
+          "command": "neon.editRole",
+          "when": "false"
+        },
+        {
+          "command": "neon.deleteRole",
+          "when": "false"
+        },
+        {
+          "command": "neon.copyRolePassword",
+          "when": "false"
+        },
+        {
+          "command": "neon.resetRolePassword",
+          "when": "false"
+        },
+        {
+          "command": "neon.changeRolePassword",
+          "when": "false"
+        },
+        {
+          "command": "neon.createSchema",
+          "when": "false"
+        },
+        {
+          "command": "neon.editSchema",
+          "when": "false"
+        },
+        {
+          "command": "neon.dropSchema",
+          "when": "false"
+        },
+        {
+          "command": "neon.schemaProperties",
+          "when": "false"
+        },
+        {
+          "command": "neon.createTable",
+          "when": "false"
+        },
+        {
+          "command": "neon.editTable",
+          "when": "false"
+        },
+        {
+          "command": "neon.truncateTable",
+          "when": "false"
+        },
+        {
+          "command": "neon.dropTable",
+          "when": "false"
+        },
+        {
+          "command": "neon.addColumn",
+          "when": "false"
+        },
+        {
+          "command": "neon.editColumn",
+          "when": "false"
+        },
+        {
+          "command": "neon.dropColumn",
+          "when": "false"
+        },
+        {
+          "command": "neon.createIndex",
+          "when": "false"
+        },
+        {
+          "command": "neon.reindex",
+          "when": "false"
+        },
+        {
+          "command": "neon.dropIndex",
+          "when": "false"
+        },
+        {
+          "command": "neon.createView",
+          "when": "false"
+        },
+        {
+          "command": "neon.editView",
+          "when": "false"
+        },
+        {
+          "command": "neon.refreshMaterializedView",
+          "when": "false"
+        },
+        {
+          "command": "neon.dropView",
+          "when": "false"
+        },
+        {
+          "command": "neon.createFunction",
+          "when": "false"
+        },
+        {
+          "command": "neon.editFunction",
+          "when": "false"
+        },
+        {
+          "command": "neon.dropFunction",
+          "when": "false"
+        },
+        {
+          "command": "neon.createSequence",
+          "when": "false"
+        },
+        {
+          "command": "neon.editSequence",
+          "when": "false"
+        },
+        {
+          "command": "neon.restartSequence",
+          "when": "false"
+        },
+        {
+          "command": "neon.setSequenceValue",
+          "when": "false"
+        },
+        {
+          "command": "neon.dropSequence",
+          "when": "false"
+        },
+        {
+          "command": "neon.createConstraint",
+          "when": "false"
+        },
+        {
+          "command": "neon.createForeignKey",
+          "when": "false"
+        },
+        {
+          "command": "neon.editConstraint",
+          "when": "false"
+        },
+        {
+          "command": "neon.dropConstraint",
+          "when": "false"
+        },
+        {
+          "command": "neon.showProperties",
+          "when": "false"
+        },
+        {
+          "command": "neon.createTrigger",
+          "when": "false"
+        },
+        {
+          "command": "neon.editTrigger",
+          "when": "false"
+        },
+        {
+          "command": "neon.enableTrigger",
+          "when": "false"
+        },
+        {
+          "command": "neon.disableTrigger",
+          "when": "false"
+        },
+        {
+          "command": "neon.dropTrigger",
+          "when": "false"
+        },
+        {
+          "command": "neon.createPolicy",
+          "when": "false"
+        },
+        {
+          "command": "neon.editPolicy",
+          "when": "false"
+        },
+        {
+          "command": "neon.dropPolicy",
+          "when": "false"
+        },
+        {
+          "command": "neon.managePrivileges",
+          "when": "false"
+        },
+        {
+          "command": "neon.importData",
+          "when": "false"
+        },
+        {
+          "command": "neon.exportData",
+          "when": "false"
+        },
+        {
+          "command": "neon.generateModels",
+          "when": "false"
+        },
+        {
+          "command": "neon.switchBranch",
+          "when": "neon.phase == signedIn"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "neon.runQuery",
+          "when": "editorLangId == sql && neon.phase == signedIn",
+          "group": "navigation@1"
         }
       ]
+    },
+    "configuration": {
+      "title": "Neon",
+      "properties": {
+        "neon.connectionString.pooled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Copy pooled (PgBouncer) connection strings. Turn off for migrations and tools that need a direct connection."
+        },
+        "neon.mcp.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer the Neon MCP server (https://mcp.neon.tech/mcp) to AI agents in Chat. You sign in to Neon the first time an agent uses it."
+        },
+        "neon.mcp.readOnly": {
+          "type": "boolean",
+          "default": false,
+          "description": "Connect agents to the Neon MCP server in read-only mode: SQL runs in read-only transactions, and tools that change your account are hidden."
+        },
+        "neon.detectFromEnv": {
+          "type": "boolean",
+          "default": true,
+          "description": "Select the branch that connection strings in the workspace’s .env files point at, unless you’ve picked one yourself."
+        }
+      }
+    },
+    "keybindings": [
+      {
+        "command": "neon.runQuery",
+        "key": "ctrl+enter",
+        "mac": "cmd+enter",
+        "when": "editorTextFocus && editorLangId == sql && neon.phase == signedIn"
+      }
+    ],
+    "icons": {
+      "neon-logo": {
+        "description": "Neon logo",
+        "default": {
+          "fontPath": "resources/neon-icons.woff",
+          "fontCharacter": "\\E000"
+        }
+      }
+    },
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "neon.mcp",
+        "label": "Neon"
+      }
+    ]
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
+  "icon": "resources/neon-icon.png",
+  "engines": {
+    "vscode": "^1.101.0"
+  },
+  "allowScripts": {
+    "@vscode/vsce-sign": true,
+    "fsevents": false
+  },
+  "capabilities": {
+    "virtualWorkspaces": true,
+    "untrustedWorkspaces": {
+      "supported": true
     }
-  },
-  "scripts": {
-    "vscode:prepublish": "npm run package",
-    "compile": "webpack",
-    "watch": "webpack --watch",
-    "package": "webpack --mode production --devtool hidden-source-map",
-    "compile-tests": "tsc -p . --outDir out",
-    "watch-tests": "tsc -p . -w --outDir out",
-    "pretest": "npm run compile-tests && npm run compile && npm run lint",
-    "lint": "eslint src --ext ts",
-    "test": "node ./out/test/runTest.js"
-  },
-  "devDependencies": {
-    "@types/dockerode": "^3.3.38",
-    "@types/glob": "^8.1.0",
-    "@types/mocha": "^10.0.10",
-    "@types/node": "^20.10.0",
-    "@types/opener": "^1.4.3",
-    "@types/pg": "^8.10.9",
-    "@types/react": "^18.2.0",
-    "@types/react-dom": "^18.2.0",
-    "@types/sinon": "^17.0.4",
-    "@types/vscode": "^1.85.0",
-    "@typescript-eslint/eslint-plugin": "^6.13.1",
-    "@typescript-eslint/parser": "^6.13.1",
-    "@vscode/test-electron": "^2.5.2",
-    "assert": "^2.1.0",
-    "browserify-zlib": "^0.2.0",
-    "buffer": "^6.0.3",
-    "constants-browserify": "^1.0.0",
-    "copy-webpack-plugin": "^11.0.0",
-    "crypto-browserify": "^3.12.1",
-    "css-loader": "^6.10.0",
-    "eslint": "^8.54.0",
-    "glob": "^11.0.2",
-    "https-browserify": "^1.0.0",
-    "mini-css-extract-plugin": "^2.9.2",
-    "mocha": "^11.3.0",
-    "node-loader": "^2.1.0",
-    "os-browserify": "^0.3.0",
-    "path-browserify": "^1.0.1",
-    "process": "^0.11.10",
-    "querystring-es3": "^0.2.1",
-    "sinon": "^20.0.0",
-    "stream-browserify": "^3.0.0",
-    "stream-http": "^3.2.0",
-    "style-loader": "^3.3.4",
-    "ts-loader": "^9.5.1",
-    "typescript": "^5.3.2",
-    "url": "^0.11.4",
-    "util": "^0.12.5",
-    "vm-browserify": "^1.1.2",
-    "webpack": "^5.89.0",
-    "webpack-cli": "^5.1.4"
-  },
-  "dependencies": {
-    "@codemirror/autocomplete": "^6.19.0",
-    "@codemirror/commands": "^6.8.1",
-    "@codemirror/lang-sql": "^6.10.0",
-    "@codemirror/lint": "^6.8.5",
-    "@codemirror/search": "^6.5.11",
-    "@codemirror/state": "^6.5.2",
-    "@codemirror/theme-one-dark": "^6.1.3",
-    "@codemirror/view": "^6.38.3",
-    "@types/vscode": "^1.87.0",
-    "@vscode/codicons": "^0.0.35",
-    "@vscode/webview-ui-toolkit": "^1.4.0",
-    "axios": "^1.6.7",
-    "codemirror": "^6.0.2",
-    "dockerode": "^4.0.2",
-    "node-sql-parser": "^5.3.10",
-    "opener": "^1.5.2",
-    "openid-client": "^5.7.0",
-    "pg": "^8.11.3",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
   }
 }

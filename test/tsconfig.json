@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node", "mocha"],
+    "noEmit": false,
+    "rootDir": "..",
+    "outDir": "../out"
+  },
+  "include": ["."]
+}
