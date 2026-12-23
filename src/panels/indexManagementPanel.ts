@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { SqlQueryService } from '../services/sqlQuery.service';
 import { StateService } from '../services/state.service';
 import { SchemaService } from '../services/schema.service';
+import { getStyles } from '../templates/styles';
 
 export interface IndexDefinition {
     indexName: string;

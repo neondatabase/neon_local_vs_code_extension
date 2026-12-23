@@ -1,9 +1,15 @@
 import * as vscode from 'vscode';
 import { SqlQueryService } from '../services/sqlQuery.service';
+import { ManagedClient } from '../services/connectionPool.service';
 import { StateService } from '../services/state.service';
 import { SchemaService } from '../services/schema.service';
 import * as path from 'path';
 import * as fs from 'fs';
+import { isLosslessNumber, isSafeNumber, LosslessNumber, parse as parseJson, stringify as stringifyJson } from 'lossless-json';
+
+const IMPORT_BATCH_SIZE = 100;
+const PREVIEW_RECORD_COUNT = 11;
+const MAX_BIGINT_DIGITS = 19;
 
 export interface ImportOptions {
     schema: string;
@@ -150,6 +156,7 @@ export class DataImportExportPanel {
                             message.filePath,
                             message.fileFormat,
                             message.delimiter,
+                            message.quoteChar,
                             panel
                         );
                         break;
@@ -284,20 +291,17 @@ export class DataImportExportPanel {
         filePath: string,
         fileFormat: string,
         delimiter: string,
+        quoteChar: string,
         panel: vscode.WebviewPanel
     ): Promise<void> {
         try {
             const content = fs.readFileSync(filePath, 'utf-8');
             
             if (fileFormat === 'csv') {
-                const lines = content.split('\n').slice(0, 11).filter(line => line.trim()); // Preview first 10 rows + header
-                if (lines.length === 0) {
+                const rows = this.parseCSV(content, delimiter, quoteChar, PREVIEW_RECORD_COUNT);
+                if (rows.length === 0) {
                     throw new Error('File is empty');
                 }
-                
-                const rows = lines.map(line => {
-                    return this.parseCSVLine(line, delimiter);
-                });
                 
                 // First row is columns
                 const columns = rows[0];
@@ -316,7 +320,7 @@ export class DataImportExportPanel {
                 });
                 
             } else if (fileFormat === 'json') {
-                const jsonData = JSON.parse(content);
+                const jsonData: any = parseJson(content, undefined, text => isSafeNumber(text) ? Number(text) : text);
                 const items = Array.isArray(jsonData) ? jsonData.slice(0, 10) : [jsonData];
                 
                 if (items.length === 0) {
@@ -357,99 +361,21 @@ export class DataImportExportPanel {
             // Read file
             const content = fs.readFileSync(options.filePath, 'utf-8');
             
-            // Truncate if requested
-            if (options.truncateBeforeImport) {
-                await sqlService.executeQuery(
-                    `TRUNCATE TABLE ${options.schema}.${options.tableName};`,
-                    database
+            const insertedRows = await sqlService.transaction(async client => {
+                // Truncate if requested
+                if (options.truncateBeforeImport) {
+                    await client.query(`TRUNCATE TABLE ${options.schema}.${options.tableName};`);
+                }
+                
+                const { rows } = await client.query(
+                    `SELECT attname FROM pg_attribute WHERE attrelid = '${options.schema}.${options.tableName}'::regclass AND attnum > 0 AND NOT attisdropped;`
                 );
-            }
-            
-            let insertedRows = 0;
-            
-            if (options.fileFormat === 'csv') {
-                // Parse CSV
-                const lines = content.split('\n').filter(line => line.trim());
-                const startIndex = options.skipFirstRow ? 1 : 0;
+                const tableColumns: string[] = rows.map((row: any) => row.attname);
                 
-                // Get headers from first row or use column mapping
-                const headers = options.skipFirstRow 
-                    ? lines[0].split(options.delimiter).map(h => h.trim().replace(/^"|"$/g, ''))
-                    : Object.keys(options.columnMapping || {});
-                
-                // Process in batches
-                const batchSize = 100;
-                for (let i = startIndex; i < lines.length; i += batchSize) {
-                    const batch = lines.slice(i, Math.min(i + batchSize, lines.length));
-                    const values: string[] = [];
-                    
-                    for (const line of batch) {
-                        const cells = DataImportExportPanel.parseCSVLine(line, options.delimiter, options.quoteChar);
-                        const rowValues = cells.map(cell => {
-                            if (cell === options.nullValue || cell === '') {
-                                return 'NULL';
-                            }
-                            return `'${cell.replace(/'/g, "''")}'`;
-                        });
-                        values.push(`(${rowValues.join(', ')})`);
-                    }
-                    
-                    if (values.length > 0) {
-                        const columns = headers.join(', ');
-                        const sql = `INSERT INTO ${options.schema}.${options.tableName} (${columns}) VALUES ${values.join(', ')};`;
-                        await sqlService.executeQuery(sql, database);
-                        insertedRows += values.length;
-                        
-                        // Update progress
-                        panel.webview.postMessage({
-                            command: 'progress',
-                            current: i + batch.length,
-                            total: lines.length - startIndex
-                        });
-                    }
-                }
-                
-            } else if (options.fileFormat === 'json') {
-                // Parse JSON
-                const data = JSON.parse(content);
-                const items = Array.isArray(data) ? data : [data];
-                
-                // Process in batches
-                const batchSize = 100;
-                for (let i = 0; i < items.length; i += batchSize) {
-                    const batch = items.slice(i, Math.min(i + batchSize, items.length));
-                    const values: string[] = [];
-                    
-                    for (const item of batch) {
-                        const columns = Object.keys(item);
-                        const rowValues = columns.map(col => {
-                            const value = item[col];
-                            if (value === null || value === undefined) {
-                                return 'NULL';
-                            }
-                            if (typeof value === 'object') {
-                                return `'${JSON.stringify(value).replace(/'/g, "''")}'`;
-                            }
-                            return `'${String(value).replace(/'/g, "''")}'`;
-                        });
-                        values.push(`(${rowValues.join(', ')})`);
-                    }
-                    
-                    if (values.length > 0) {
-                        const columns = Object.keys(batch[0]).join(', ');
-                        const sql = `INSERT INTO ${options.schema}.${options.tableName} (${columns}) VALUES ${values.join(', ')};`;
-                        await sqlService.executeQuery(sql, database);
-                        insertedRows += values.length;
-                        
-                        // Update progress
-                        panel.webview.postMessage({
-                            command: 'progress',
-                            current: i + batch.length,
-                            total: items.length
-                        });
-                    }
-                }
-            }
+                return options.fileFormat === 'csv'
+                    ? this.insertCSV(client, content, options, tableColumns, panel)
+                    : this.insertJSON(client, content, options, tableColumns, panel);
+            }, database);
             
             vscode.window.showInformationMessage(`Successfully imported ${insertedRows} rows into ${options.schema}.${options.tableName}`);
             await vscode.commands.executeCommand('neonLocal.schema.refresh');
@@ -462,6 +388,105 @@ export class DataImportExportPanel {
                 error: `Import failed: ${errorMessage}`
             });
         }
+    }
+
+    private static async insertCSV(
+        client: ManagedClient,
+        content: string,
+        options: ImportOptions,
+        tableColumns: string[],
+        panel: vscode.WebviewPanel
+    ): Promise<number> {
+        const records = this.parseCSV(content, options.delimiter, options.quoteChar);
+        if (records.length === 0) {
+            throw new Error('File is empty');
+        }
+        const headers = options.skipFirstRow
+            ? records[0]
+            : Object.keys(options.columnMapping || {});
+        const rows = options.skipFirstRow ? records.slice(1) : records;
+        
+        for (let i = 0; i < rows.length; i += IMPORT_BATCH_SIZE) {
+            const batch = rows.slice(i, i + IMPORT_BATCH_SIZE).map(cells =>
+                cells.map(cell => cell === options.nullValue || cell === '' ? 'NULL' : this.quoteLiteral(cell))
+            );
+            await this.insertBatch(client, options, tableColumns, headers, batch);
+            panel.webview.postMessage({
+                command: 'progress',
+                current: i + batch.length,
+                total: rows.length
+            });
+        }
+        return rows.length;
+    }
+
+    private static async insertJSON(
+        client: ManagedClient,
+        content: string,
+        options: ImportOptions,
+        tableColumns: string[],
+        panel: vscode.WebviewPanel
+    ): Promise<number> {
+        const data: any = parseJson(content, undefined, text =>
+            isSafeNumber(text) ? Number(text) : new LosslessNumber(text)
+        );
+        const items: any[] = Array.isArray(data) ? data : [data];
+        
+        for (let i = 0; i < items.length; i += IMPORT_BATCH_SIZE) {
+            const batch = items.slice(i, i + IMPORT_BATCH_SIZE);
+            const columns = [...new Set(batch.flatMap(item => Object.keys(item)))];
+            const rows = batch.map(item =>
+                columns.map(column => Object.prototype.hasOwnProperty.call(item, column) ? this.jsonValueToSql(item[column]) : 'DEFAULT')
+            );
+            await this.insertBatch(client, options, tableColumns, columns, rows);
+            panel.webview.postMessage({
+                command: 'progress',
+                current: i + batch.length,
+                total: items.length
+            });
+        }
+        return items.length;
+    }
+
+    private static async insertBatch(
+        client: ManagedClient,
+        options: ImportOptions,
+        tableColumns: string[],
+        columns: string[],
+        rows: string[][]
+    ): Promise<void> {
+        const identifiers = columns.map(column => this.quoteTableColumn(column, tableColumns)).join(', ');
+        const values = rows.map(row => `(${row.join(', ')})`).join(', ');
+        await client.query(`INSERT INTO ${options.schema}.${options.tableName} (${identifiers}) VALUES ${values};`);
+    }
+
+    private static quoteTableColumn(name: string, tableColumns: string[]): string {
+        const column = [name, name.toLowerCase()].find(candidate => tableColumns.includes(candidate));
+        if (column === undefined) {
+            throw new Error(`Column "${name}" does not exist in the table`);
+        }
+        return `"${column.replace(/"/g, '""')}"`;
+    }
+
+    private static jsonValueToSql(value: any): string {
+        if (value === null) {
+            return 'NULL';
+        }
+        if (typeof value === 'object' && !isLosslessNumber(value)) {
+            return this.quoteLiteral(stringifyJson(value)!);
+        }
+        return this.quoteLiteral(isLosslessNumber(value) ? this.expandWholeNumber(value.toString()) : String(value));
+    }
+
+    private static expandWholeNumber(text: string): string {
+        const [, whole, fraction = '', exponent = '0'] = /^(-?\d+)(?:\.(\d*?)0*)?(?:e([+-]?\d+))?$/i.exec(text)!;
+        const trailingZeros = Number(exponent) - fraction.length;
+        const fitsBigint = trailingZeros >= 0 && trailingZeros <= MAX_BIGINT_DIGITS;
+        return fitsBigint ? BigInt(whole + fraction + '0'.repeat(trailingZeros)).toString() : text;
+    }
+
+    private static quoteLiteral(text: string): string {
+        return `'${text.replace(/'/g, "''")}'`;
     }
 
     /**
@@ -587,38 +612,58 @@ export class DataImportExportPanel {
     }
 
     /**
-     * Parse CSV line with proper quote handling
+     * Parse CSV content with proper quote handling
      */
-    private static parseCSVLine(line: string, delimiter: string, quoteChar: string): string[] {
-        const cells: string[] = [];
+    private static parseCSV(content: string, delimiter: string, quoteChar: string, maxRecords = Infinity): string[][] {
+        const records: string[][] = [];
+        let cells: string[] = [];
         let current = '';
         let inQuotes = false;
+        let recordStart = 0;
         
-        for (let i = 0; i < line.length; i++) {
-            const char = line[i];
-            const nextChar = line[i + 1];
+        const endRecord = (end: number) => {
+            const isBlankLine = !content.slice(recordStart, end).trim();
+            if (!isBlankLine) {
+                records.push([...cells, current.trim()]);
+            }
+            cells = [];
+            current = '';
+            recordStart = end + 1;
+        };
+        
+        for (let i = 0; i < content.length; i++) {
+            const char = content[i];
+            const nextChar = content[i + 1];
             
-            if (char === quoteChar) {
-                if (inQuotes && nextChar === quoteChar) {
-                    // Escaped quote
+            if (inQuotes) {
+                if (char !== quoteChar) {
+                    current += char;
+                } else if (nextChar === quoteChar) {
                     current += quoteChar;
-                    i++; // Skip next char
+                    i++;
                 } else {
-                    // Toggle quotes
-                    inQuotes = !inQuotes;
+                    inQuotes = false;
                 }
-            } else if (char === delimiter && !inQuotes) {
-                // End of cell
+            } else if (char === quoteChar && !current.trim()) {
+                inQuotes = true;
+            } else if (char === delimiter) {
                 cells.push(current.trim());
                 current = '';
+            } else if (char === '\n') {
+                endRecord(i);
+                if (records.length === maxRecords) {
+                    return records;
+                }
             } else {
                 current += char;
             }
         }
         
-        // Add last cell
-        cells.push(current.trim());
+        if (inQuotes) {
+            throw new Error('CSV file has an unclosed quote');
+        }
+        endRecord(content.length);
         
-        return cells;
+        return records;
     }
 }

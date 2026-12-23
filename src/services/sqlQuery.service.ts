@@ -83,16 +83,19 @@ export class SqlQueryService {
             console.debug('Executing SQL query:', cleanSql, 'with params:', params);
             
             const queryStart = Date.now();
-            const result = await client.query(cleanSql, params);
+            const response = await client.query(cleanSql, params);
+            const statementResults: any[] = Array.isArray(response) ? response : [response];
+            const lastResultWithColumns = [...statementResults].reverse().find(r => r.fields?.length > 0);
+            const result = lastResultWithColumns ?? statementResults[statementResults.length - 1];
             const queryExecutionTime = Date.now() - queryStart;
             const executionTime = Date.now() - startTime;
             
             // Collect performance stats after successful execution (only for SELECT queries)
             const isDDL = /^\s*(ALTER|CREATE|DROP|TRUNCATE|GRANT|REVOKE)\s+/i.test(cleanSql);
-            const performanceStats = isDDL ? undefined : await this.collectPerformanceStats(client, cleanSql, params, startTime, connectionTime);
+            const performanceStats = isDDL ? undefined : await this.collectPerformanceStats(client, cleanSql, params, startTime, connectionTime, statementResults.length);
 
             // Handle different types of results
-            const columns = result.fields ? result.fields.map(field => field.name) : [];
+            const columns = result.fields ? result.fields.map((field: any) => field.name) : [];
             const rows = result.rows || [];
             const rowCount = rows.length;
             const affectedRows = result.rowCount;
@@ -211,6 +214,23 @@ export class SqlQueryService {
             if (client) {
                 client.release();
             }
+        }
+    }
+
+    async transaction<T>(run: (client: ManagedClient) => Promise<T>, database?: string): Promise<T> {
+        const client = await this.getConnection(database);
+        try {
+            await client.query('BEGIN');
+            const result = await run(client);
+            await client.query('COMMIT');
+            return result;
+        } catch (error) {
+            await client.query('ROLLBACK').catch(rollbackError =>
+                console.error('Rollback failed:', rollbackError)
+            );
+            throw error;
+        } finally {
+            client.release();
         }
     }
 
@@ -336,13 +356,18 @@ export class SqlQueryService {
         sql: string, 
         params: any[],
         startTime: number, 
-        connectionTime: number
+        connectionTime: number,
+        statementCount: number
     ): Promise<PerformanceStats> {
         const stats: PerformanceStats = {
             executionTime: 0, // Will be set later
             connectionTime,
             rowsReturned: 0, // Will be set later
         };
+
+        if (statementCount > 1) {
+            return stats;
+        }
 
         try {
             // Get query plan for analysis (but don't execute the query yet)

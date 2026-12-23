@@ -1,7 +1,10 @@
+import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { runTests } from '@vscode/test-electron';
 
 async function main() {
+    const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'neon-test-'));
     try {
         console.debug('Starting test runner...');
         
@@ -21,14 +24,17 @@ async function main() {
                 '--disable-gpu',
                 '--no-sandbox',
                 '--new-window',
-                '--disable-workspace-trust'
+                '--disable-workspace-trust',
+                `--user-data-dir=${userDataDir}`
             ],
             version: '1.85.0'
         });
     } catch (err) {
         console.error('Failed to run tests');
         console.error(err);
-        process.exit(1);
+        process.exitCode = 1;
+    } finally {
+        fs.rmSync(userDataDir, { recursive: true, force: true });
     }
 }
 

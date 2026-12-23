@@ -5,14 +5,13 @@ import { glob } from 'glob';
 export function run(): Promise<void> {
     console.debug('>>> Test runner started');
     
-    // Create the mocha test with BDD interface
+    // Create the mocha test with TDD interface
     const mocha = new Mocha({
-        ui: 'bdd',
+        ui: 'tdd',
         color: true,
         timeout: 10000,
         reporter: 'spec',
-        bail: true, // Stop on first failure
-        require: ['mocha/register'] // Ensure Mocha globals are available
+        bail: true // Stop on first failure
     });
 
     const testsRoot = path.resolve(__dirname, '..');
