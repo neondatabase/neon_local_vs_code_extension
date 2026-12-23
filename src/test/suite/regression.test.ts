@@ -273,6 +273,53 @@ suite('Regression Tests (Local Postgres)', function () {
             assert.deepStrictEqual((await rows('SELECT name FROM items ORDER BY id')).map(r => r.name), quotedNames);
         });
 
+        test('Keeps the existing rows when truncating before importing an empty CSV file', async () => {
+            await client.query(`INSERT INTO items (id, name) VALUES (1, 'old')`);
+
+            const panel = await importFile(' \n', { truncateBeforeImport: true });
+
+            assert.match(panel.errors().join(), /File is empty/);
+            assert.deepStrictEqual(await rows('SELECT id, name FROM items'), [{ id: '1', name: 'old' }]);
+        });
+
+        test('Uses the column default for a missing JSON key named like an inherited property', async () => {
+            await client.query(`ALTER TABLE items ADD COLUMN constructor text DEFAULT 'none'`);
+
+            const panel = await importFile('[{"id": 1, "constructor": "x"}, {"id": 2}]', { fileFormat: 'json' });
+
+            assert.deepStrictEqual(panel.errors(), []);
+            assert.deepStrictEqual(
+                (await rows('SELECT constructor AS value FROM items ORDER BY id')).map(r => r.value),
+                ['x', 'none']
+            );
+        });
+
+        const injectedColumn = `id, name) VALUES (1, 'x'); DROP TABLE important; --`;
+        const injections = {
+            csv: `${injectedColumn}\n2,b\n`,
+            json: JSON.stringify([{ [injectedColumn]: 1 }])
+        };
+        for (const fileFormat of ['csv', 'json'] as const) {
+            test(`Rejects SQL in ${fileFormat} column names`, async () => {
+                await client.query('CREATE TABLE important (id int)');
+
+                const panel = await importFile(injections[fileFormat], { fileFormat });
+
+                assert.match(panel.errors().join(), /does not exist/);
+                assert.deepStrictEqual(await rows('SELECT * FROM important'), []);
+                assert.deepStrictEqual(await rows('SELECT * FROM items'), []);
+            });
+        }
+
+        test('Matches column names that only differ in case and keeps mixed-case columns', async () => {
+            await client.query('ALTER TABLE items ADD COLUMN "mixedCase" text');
+
+            const panel = await importFile('ID,Name,mixedCase\n1,a,b\n', {});
+
+            assert.deepStrictEqual(panel.errors(), []);
+            assert.deepStrictEqual(await rows('SELECT id, name, "mixedCase" FROM items'), [{ id: '1', name: 'a', mixedCase: 'b' }]);
+        });
+
         test('Rejects a CSV file with an unclosed quote', async () => {
             const panel = await importFile('id,name\n1,"open\n2,b\n', {});
 

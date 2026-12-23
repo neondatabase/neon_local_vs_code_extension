@@ -8,6 +8,7 @@ import * as fs from 'fs';
 import { isLosslessNumber, isSafeNumber, LosslessNumber, parse as parseJson, stringify as stringifyJson } from 'lossless-json';
 
 const IMPORT_BATCH_SIZE = 100;
+const PREVIEW_RECORD_COUNT = 11;
 
 export interface ImportOptions {
     schema: string;
@@ -296,7 +297,7 @@ export class DataImportExportPanel {
             const content = fs.readFileSync(filePath, 'utf-8');
             
             if (fileFormat === 'csv') {
-                const rows = this.parseCSV(content, delimiter, quoteChar).slice(0, 11); // Preview first 10 rows + header
+                const rows = this.parseCSV(content, delimiter, quoteChar, PREVIEW_RECORD_COUNT);
                 if (rows.length === 0) {
                     throw new Error('File is empty');
                 }
@@ -365,9 +366,12 @@ export class DataImportExportPanel {
                     await client.query(`TRUNCATE TABLE ${options.schema}.${options.tableName};`);
                 }
                 
+                const { fields } = await client.query(`SELECT * FROM ${options.schema}.${options.tableName} LIMIT 0;`);
+                const tableColumns: string[] = fields.map((field: any) => field.name);
+                
                 return options.fileFormat === 'csv'
-                    ? this.insertCSV(client, content, options, panel)
-                    : this.insertJSON(client, content, options, panel);
+                    ? this.insertCSV(client, content, options, tableColumns, panel)
+                    : this.insertJSON(client, content, options, tableColumns, panel);
             }, database);
             
             vscode.window.showInformationMessage(`Successfully imported ${insertedRows} rows into ${options.schema}.${options.tableName}`);
@@ -387,19 +391,23 @@ export class DataImportExportPanel {
         client: ManagedClient,
         content: string,
         options: ImportOptions,
+        tableColumns: string[],
         panel: vscode.WebviewPanel
     ): Promise<number> {
         const records = this.parseCSV(content, options.delimiter, options.quoteChar);
+        if (records.length === 0) {
+            throw new Error('File is empty');
+        }
         const headers = options.skipFirstRow
             ? records[0]
             : Object.keys(options.columnMapping || {});
-        const rows = (options.skipFirstRow ? records.slice(1) : records).map(cells =>
-            cells.map(cell => cell === options.nullValue || cell === '' ? 'NULL' : this.quoteLiteral(cell))
-        );
+        const rows = options.skipFirstRow ? records.slice(1) : records;
         
         for (let i = 0; i < rows.length; i += IMPORT_BATCH_SIZE) {
-            const batch = rows.slice(i, i + IMPORT_BATCH_SIZE);
-            await this.insertBatch(client, options, headers, batch);
+            const batch = rows.slice(i, i + IMPORT_BATCH_SIZE).map(cells =>
+                cells.map(cell => cell === options.nullValue || cell === '' ? 'NULL' : this.quoteLiteral(cell))
+            );
+            await this.insertBatch(client, options, tableColumns, headers, batch);
             panel.webview.postMessage({
                 command: 'progress',
                 current: i + batch.length,
@@ -413,6 +421,7 @@ export class DataImportExportPanel {
         client: ManagedClient,
         content: string,
         options: ImportOptions,
+        tableColumns: string[],
         panel: vscode.WebviewPanel
     ): Promise<number> {
         const data: any = parseJson(content, undefined, text =>
@@ -424,9 +433,9 @@ export class DataImportExportPanel {
             const batch = items.slice(i, i + IMPORT_BATCH_SIZE);
             const columns = [...new Set(batch.flatMap(item => Object.keys(item)))];
             const rows = batch.map(item =>
-                columns.map(column => column in item ? this.jsonValueToSql(item[column]) : 'DEFAULT')
+                columns.map(column => Object.prototype.hasOwnProperty.call(item, column) ? this.jsonValueToSql(item[column]) : 'DEFAULT')
             );
-            await this.insertBatch(client, options, columns, rows);
+            await this.insertBatch(client, options, tableColumns, columns, rows);
             panel.webview.postMessage({
                 command: 'progress',
                 current: i + batch.length,
@@ -439,11 +448,21 @@ export class DataImportExportPanel {
     private static async insertBatch(
         client: ManagedClient,
         options: ImportOptions,
+        tableColumns: string[],
         columns: string[],
         rows: string[][]
     ): Promise<void> {
+        const identifiers = columns.map(column => this.quoteTableColumn(column, tableColumns)).join(', ');
         const values = rows.map(row => `(${row.join(', ')})`).join(', ');
-        await client.query(`INSERT INTO ${options.schema}.${options.tableName} (${columns.join(', ')}) VALUES ${values};`);
+        await client.query(`INSERT INTO ${options.schema}.${options.tableName} (${identifiers}) VALUES ${values};`);
+    }
+
+    private static quoteTableColumn(name: string, tableColumns: string[]): string {
+        const column = [name, name.toLowerCase()].find(candidate => tableColumns.includes(candidate));
+        if (column === undefined) {
+            throw new Error(`Column "${name}" does not exist in the table`);
+        }
+        return `"${column.replace(/"/g, '""')}"`;
     }
 
     private static jsonValueToSql(value: any): string {
@@ -585,7 +604,7 @@ export class DataImportExportPanel {
     /**
      * Parse CSV content with proper quote handling
      */
-    private static parseCSV(content: string, delimiter: string, quoteChar: string): string[][] {
+    private static parseCSV(content: string, delimiter: string, quoteChar: string, maxRecords = Infinity): string[][] {
         const records: string[][] = [];
         let cells: string[] = [];
         let current = '';
@@ -622,6 +641,9 @@ export class DataImportExportPanel {
                 current = '';
             } else if (char === '\n') {
                 endRecord(i);
+                if (records.length === maxRecords) {
+                    return records;
+                }
             } else {
                 current += char;
             }
