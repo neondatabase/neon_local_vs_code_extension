@@ -12,14 +12,14 @@ suite('Neon Local Connect Extension Tests', () => {
 
     suite('Extension Basics', () => {
         test('Extension should be present', () => {
-            const ext = vscode.extensions.getExtension('undefined_publisher.neon-local-connect');
+            const ext = vscode.extensions.getExtension('databricks.neon-local-connect');
             assert.ok(ext, 'Extension should be installed');
         });
 
         test('Extension should activate without errors', async function() {
             this.timeout(10000); // Allow 10 seconds for activation
             
-        const ext = vscode.extensions.getExtension('undefined_publisher.neon-local-connect');
+        const ext = vscode.extensions.getExtension('databricks.neon-local-connect');
             assert.ok(ext, 'Extension must be present');
             
             if (!ext.isActive) {
@@ -33,8 +33,8 @@ suite('Neon Local Connect Extension Tests', () => {
     suite('Commands', () => {
         const criticalCommands = [
             'neon-local-connect.signIn',
-            'neon-local-connect.signOut',
-            'neon-local-connect.importToken',
+            'neon-local-connect.clearAuth',
+            'neonLocal.importApiToken',
             'neonLocal.schema.refresh'
         ];
 
@@ -169,7 +169,7 @@ suite('Extension Integration', () => {
     test('Extension activation should register all core components', async function() {
         this.timeout(10000);
         
-        const ext = vscode.extensions.getExtension('undefined_publisher.neon-local-connect');
+        const ext = vscode.extensions.getExtension('databricks.neon-local-connect');
         assert.ok(ext);
         
         if (!ext.isActive) {

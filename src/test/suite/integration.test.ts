@@ -45,7 +45,7 @@ suite('Schema View Integration Tests (Real Neon Branch)', () => {
         console.log('🔧 Setting up integration tests with real Neon branch...');
         
         // Get the extension context
-        const ext = vscode.extensions.getExtension('undefined_publisher.neon-local-connect');
+        const ext = vscode.extensions.getExtension('databricks.neon-local-connect');
         assert.ok(ext, 'Extension must be installed');
         
         if (!ext.isActive) {
