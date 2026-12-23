@@ -82,10 +82,9 @@ suite('Regression Tests (Local Postgres)', function () {
         (globalThis as any).CustomEvent ??= CustomEventForNode18;
         directory = fs.mkdtempSync(path.join(os.tmpdir(), 'neon-regression-'));
         postgres = await PGlite.create();
-        const socketPath = path.join(directory, '.s.PGSQL.5432');
-        server = new PGLiteSocketServer({ db: postgres, path: socketPath });
+        server = new PGLiteSocketServer({ db: postgres, host: '127.0.0.1', port: 0 });
         await server.start();
-        client = new Client({ host: directory, port: 5432, user: 'postgres', database: 'postgres' });
+        client = new Client(`postgres://postgres@${server.getServerConn()}/postgres`);
         await client.connect();
     });
 
@@ -224,6 +223,34 @@ suite('Regression Tests (Local Postgres)', function () {
                 { id: '1', amount: '1.5', details: null },
                 { id: '9007199254740993', amount: '0.12345678901234567890123', details: '{"n":9007199254740993}' }
             ]);
+        });
+
+        test('Imports whole JSON numbers written with a decimal point or exponent into bigint columns', async () => {
+            const panel = await importFile(
+                '[{"id": 9007199254740993.0}, {"id": 9.007199254740995e15}, {"id": -0.9007199254740997E+16}]',
+                { fileFormat: 'json' }
+            );
+
+            assert.deepStrictEqual(panel.errors(), []);
+            assert.deepStrictEqual(
+                (await rows('SELECT id FROM items ORDER BY id')).map(r => r.id),
+                ['-9007199254740997', '9007199254740993', '9007199254740995']
+            );
+        });
+
+        test('Rejects a fractional JSON number for a bigint column instead of rounding it', async () => {
+            const panel = await importFile('[{"id": 9007199254740993.5}]', { fileFormat: 'json' });
+
+            assert.match(panel.errors().join(), /invalid input syntax for type bigint/);
+        });
+
+        test('Imports with a role that can insert but not select', async () => {
+            await client.query('CREATE ROLE writer; GRANT USAGE ON SCHEMA public TO writer; GRANT INSERT ON items TO writer; SET ROLE writer');
+            const panel = await importFile('id,name\n1,a\n', {});
+            await client.query('RESET ROLE; DROP OWNED BY writer; DROP ROLE writer');
+
+            assert.deepStrictEqual(panel.errors(), []);
+            assert.deepStrictEqual(await rows('SELECT id, name FROM items'), [{ id: '1', name: 'a' }]);
         });
 
         test('Previews large JSON numbers without rounding them', async () => {

@@ -9,6 +9,7 @@ import { isLosslessNumber, isSafeNumber, LosslessNumber, parse as parseJson, str
 
 const IMPORT_BATCH_SIZE = 100;
 const PREVIEW_RECORD_COUNT = 11;
+const MAX_BIGINT_DIGITS = 19;
 
 export interface ImportOptions {
     schema: string;
@@ -366,8 +367,10 @@ export class DataImportExportPanel {
                     await client.query(`TRUNCATE TABLE ${options.schema}.${options.tableName};`);
                 }
                 
-                const { fields } = await client.query(`SELECT * FROM ${options.schema}.${options.tableName} LIMIT 0;`);
-                const tableColumns: string[] = fields.map((field: any) => field.name);
+                const { rows } = await client.query(
+                    `SELECT attname FROM pg_attribute WHERE attrelid = '${options.schema}.${options.tableName}'::regclass AND attnum > 0 AND NOT attisdropped;`
+                );
+                const tableColumns: string[] = rows.map((row: any) => row.attname);
                 
                 return options.fileFormat === 'csv'
                     ? this.insertCSV(client, content, options, tableColumns, panel)
@@ -472,7 +475,14 @@ export class DataImportExportPanel {
         if (typeof value === 'object' && !isLosslessNumber(value)) {
             return this.quoteLiteral(stringifyJson(value)!);
         }
-        return this.quoteLiteral(String(value));
+        return this.quoteLiteral(isLosslessNumber(value) ? this.expandWholeNumber(value.toString()) : String(value));
+    }
+
+    private static expandWholeNumber(text: string): string {
+        const [, whole, fraction = '', exponent = '0'] = /^(-?\d+)(?:\.(\d*?)0*)?(?:e([+-]?\d+))?$/i.exec(text)!;
+        const trailingZeros = Number(exponent) - fraction.length;
+        const fitsBigint = trailingZeros >= 0 && trailingZeros <= MAX_BIGINT_DIGITS;
+        return fitsBigint ? BigInt(whole + fraction + '0'.repeat(trailingZeros)).toString() : text;
     }
 
     private static quoteLiteral(text: string): string {
