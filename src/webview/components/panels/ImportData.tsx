@@ -62,7 +62,8 @@ export const ImportDataView: React.FC = () => {
                         command: 'previewFile',
                         filePath: message.filePath,
                         fileFormat,
-                        delimiter: fileFormat === 'csv' ? delimiter : undefined
+                        delimiter: fileFormat === 'csv' ? delimiter : undefined,
+                        quoteChar: fileFormat === 'csv' ? quoteChar : undefined
                     });
                     break;
                 case 'previewData':
@@ -90,7 +91,7 @@ export const ImportDataView: React.FC = () => {
 
         window.addEventListener('message', messageHandler);
         return () => window.removeEventListener('message', messageHandler);
-    }, [fileFormat, delimiter]);
+    }, [fileFormat, delimiter, quoteChar]);
 
     // Automatically refresh preview when format or delimiter changes
     useEffect(() => {
@@ -99,10 +100,11 @@ export const ImportDataView: React.FC = () => {
                 command: 'previewFile',
                 filePath,
                 fileFormat,
-                delimiter: fileFormat === 'csv' ? delimiter : undefined
+                delimiter: fileFormat === 'csv' ? delimiter : undefined,
+                quoteChar: fileFormat === 'csv' ? quoteChar : undefined
             });
         }
-    }, [fileFormat, delimiter, filePath]);
+    }, [fileFormat, delimiter, quoteChar, filePath]);
 
     const handleSelectFile = () => {
         vscode.postMessage({ 
